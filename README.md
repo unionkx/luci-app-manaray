@@ -1,152 +1,304 @@
 # luci-app-manaray
 
-面向 **OpenWrt 25.12** 的轻量级 **Xray 管理插件**，基于现代 OpenWrt 官方技术栈：**LuCI JS + ucode + Shell (`procd`) + `fw4` (`nftables` TPROXY)**。
+面向 **OpenWrt 25.12** 的轻量级 Xray 管理插件。插件使用 LuCI JS、ucode、ash/procd、fw4/nftables TPROXY 和策略路由，提供节点、订阅、分流规则、透明代理和运行状态管理界面。
 
-参考纯命令行部署方案（`VMess + GFWList 分流 + TPROXY 透明代理 + 开机自启`）封装，无需手动编辑 JSON 或 `nftables`。
+> 项目不捆绑 Xray 二进制。插件会优先使用 UCI 中的 `manaray.global.xray_bin`，找不到时回退到 `/usr/bin/xray` 和 `/usr/local/bin/xray`，不会覆盖路由器已有的 Xray 安装。
 
-## 功能特性
+## 功能
 
-- **开启 / 关闭**：总开关、重启、开机自启（`procd` 托管、配置预检、崩溃自动拉起）
-- **单 / 多节点手动配置**：支持 `VMess` / `VLESS` / `Trojan` / `Shadowsocks`；传输层支持 `TCP` / `WS` / `gRPC` / `HTTPUpgrade`；安全层支持 `None` / `TLS` / `REALITY`；一键切换当前启用节点
-- **订阅导入**：支持 Base64 / 明文订阅（`vmess://` / `vless://` / `trojan://` / `ss://`），按订阅源更新节点，不会误删手动添加的节点
-- **透明代理 TPROXY（`fw4` / `nftables`）**：自动管理 `inet manaray_tproxy`、`fwmark 0x1`、策略路由表 `100`、出站防回环 `mark 255`（`0xff`）、IPv4/IPv6 与 `fw4 reload` 钩子
-- **分流规则**：
-  - 默认 `gfw` 模式：`geoip:private` 直连 → `geosite:gfw` 走代理 → 其余默认直连
-  - 支持 `global`（全局代理，可选绕过 `geosite:cn` / `geoip:cn`）与 `all`（仅私有 IP 直连）
-  - 支持自定义直连/代理/拦截域名与 IP 列表
-- **状态与日志**：实时显示 Xray 进程与版本、TPROXY/策略路由状态、规则库检查、SOCKS5 连通性测速、`config.json` 校验错误及 `logread` 日志
+- LuCI `服务 → ManaRay`：概览、节点、订阅、分流规则、状态与日志
+- 手动管理 `VMess`、`VLESS`、`Trojan`、`Shadowsocks`
+- 支持 `TCP`、`WS`、`gRPC`、`HTTPUpgrade`
+- 支持 `None`、`TLS`、`REALITY`
+- 导入 Base64 或明文订阅：`vmess://`、`vless://`、`trojan://`、`ss://`
+- 按订阅源更新节点，不删除手动节点
+- 一键切换当前节点
+- 使用 `inet manaray_tproxy` 管理 IPv4/IPv6 TPROXY
+- 默认策略路由表为 `100`，TPROXY mark 为 `0x1`
+- 出站防回环 mark 默认为 `255`（`0xff`）
+- 支持自定义域名、IP/CIDR 的直连、代理和拦截规则
+- 启动前使用 `xray run -test -c` 校验配置
+- 使用 `procd` 执行启停、重启、开机自启和崩溃拉起
+- `fw4 reload` 后恢复透明代理运行规则
 
-## OpenWrt 25.12 依赖
+## 分流模式
+
+| 模式 | 行为 |
+|---|---|
+| `gfw` | 私有地址直连；`geosite:gfw` 走代理；其他流量直连 |
+| `global` | 全局代理；可选绕过 `geosite:cn` 和 `geoip:cn` |
+| `all` | 除私有地址外全部走代理 |
+
+## 环境要求
+
+- OpenWrt 25.12 或兼容的 `apk` / `fw4` / `nftables` 环境
+- 已安装或预编译 Xray
+- `LuCI`、`ucode`、`ucode-mod-fs`、`ucode-mod-uci`、`ucode-mod-ubus`
+- `kmod-nft-tproxy`、`kmod-nft-socket`、`ip-full`、`curl`
+- Geo 数据目录中存在 `geoip.dat` 和 `geosite.dat`
+
+默认 Geo 数据目录：`/usr/share/xray`
+
+安装基础依赖：
 
 ```sh
 apk update
-apk add xray-core kmod-nft-tproxy kmod-nft-socket ip-full curl ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus
+apk add luci-base ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus \
+  kmod-nft-tproxy kmod-nft-socket ip-full curl
 ```
 
-请确保 `/usr/share/xray/` 下存在 `geosite.dat` 和 `geoip.dat`（用于 GFWList / CN 分流）。
+Xray 可以使用路由器已有的二进制，或由用户自行安装对应包。插件不会强制替换目标机上的 Xray 版本。
 
-## 快速部署（开发测试，免编译）
+## 安装
 
-因为本插件是纯 JS + ucode + Shell，**零编译、跨架构通用**：
+### 方法一：安装 GitHub Release 中的 APK
+
+在路由器上下载对应包并安装：
 
 ```sh
-# 1. 将 root/ 和 htdocs/ 内容复制到路由器根目录
-scp -r root/* root@<router-ip>:/
-scp -r htdocs/* root@<router-ip>:/www/
-
-# 2. 赋予执行权限并初始化
-ssh root@<router-ip> "sh /etc/uci-defaults/40_luci-manaray"
+scp luci-app-manaray-*.apk root@<router-ip>:/tmp/
+ssh root@<router-ip> "apk add --allow-untrusted /tmp/luci-app-manaray-*.apk"
 ```
 
-完成后刷新 LuCI 网页，在 **服务 → ManaRay** 中配置节点并启用。
+如果使用已签名或带可信密钥的包仓库，可省略 `--allow-untrusted`。
 
-## 编译进 OpenWrt 25.12
+### 方法二：直接复制开发文件
 
-> 本仓库目前为**私有仓库**，在编译机上克隆前请先配置 SSH 密钥或 GitHub 访问凭据。
+适合开发和快速测试，不需要编译包：
 
-### 方式 A：Buildroot 源码编译进固件
+```sh
+scp -r root/* root@<router-ip>:/
+scp -r htdocs/* root@<router-ip>:/www/
+ssh root@<router-ip> "chmod +x /etc/init.d/manaray /etc/uci-defaults/40_luci-manaray; /etc/uci-defaults/40_luci-manaray"
+```
 
-1. 进入 OpenWrt 25.12 源码根目录，安装/更新 feeds：
+复制完成后清理浏览器缓存并刷新 LuCI 页面，菜单应位于：
+
+```text
+服务 → ManaRay
+```
+
+子页面：概览、节点、订阅、分流规则、状态与日志。
+
+### 方法三：编译进 OpenWrt 固件
+
+在 OpenWrt 25.12 源码根目录：
 
 ```sh
 ./scripts/feeds update -a
 ./scripts/feeds install -a
-```
-
-2. 将本仓库放入 `package/` 目录：
-
-```sh
-# 二选一：HTTPS 或 SSH
 git clone https://github.com/unionkx/luci-app-manaray.git package/luci-app-manaray
-# git clone git@github.com:unionkx/luci-app-manaray.git package/luci-app-manaray
-```
-
-3. 打开配置菜单并选中插件：
-
-```sh
 make menuconfig
 ```
 
-路径：`LuCI` → `3. Applications` → `luci-app-manaray`：
-- 按 **`Y`**（显示 `<*>`）：直接**编译进固件镜像**（刷机后自带）
-- 按 **`M`**（显示 `<M>`）：编译为独立 **`.apk` 安装包**
-
-*(插件 `Makefile` 已声明依赖 `luci-base`、`ucode`、`ucode-mod-fs`、`ucode-mod-uci`、`ucode-mod-ubus`、`xray-core`、`kmod-nft-tproxy`、`kmod-nft-socket`、`ip-full`、`curl`，选中后会自动带入；若菜单中未出现 `xray-core`，请确认 `packages` feed 已更新安装。)*
-
-4. 开始编译：
-
-```sh
-# 编译整个固件（包含本插件）
-make -j$(nproc) V=s
-
-# 仅单独编译本插件（输出 .apk）
-make package/luci-app-manaray/compile V=s
-```
-
-5. 产物位置：
-   - 固件镜像：`bin/targets/<target>/<subtarget>/`
-   - 单独安装包：`bin/packages/<arch>/base/` 或 `bin/packages/<arch>/luci/`（`luci-app-manaray-*.apk`）
-
-### 方式 B：使用 OpenWrt 25.12 SDK 仅编译 `.apk` 包
-
-1. 下载并解压对应架构的 OpenWrt 25.12 SDK，进入 SDK 目录后更新 feeds：
-
-```sh
-./scripts/feeds update packages luci
-./scripts/feeds install -a -p luci
-./scripts/feeds install xray-core curl ip-full
-```
-
-2. 将本仓库放入 SDK 的 `package/` 目录：
-
-```sh
-git clone https://github.com/unionkx/luci-app-manaray.git package/luci-app-manaray
-```
-
-3. 生成默认配置并编译单包：
-
-```sh
-make defconfig
-make package/luci-app-manaray/compile V=s
-```
-
-4. 上传生成的 `.apk` 到路由器并安装：
-
-```sh
-scp bin/packages/*/base/luci-app-manaray-*.apk root@<router-ip>:/tmp/
-ssh root@<router-ip> "apk add --allow-untrusted /tmp/luci-app-manaray-*.apk"
-```
-
-> 若使用在线镜像源，如因依赖签名或自定义包提示不可信，按实际 `apk` 提示确认即可。
-
-### 方式 C：在 `feeds.conf.default` 中集成（可选）
-
-如果习惯用自定义 feed 管理多个插件，可将本仓库放在某个本地目录或单独 feed 仓库后，在 `feeds.conf.default` 中添加：
+在菜单中选择：
 
 ```text
-src-link manaray /path/to/your/feed-dir
+LuCI → 3. Applications → luci-app-manaray
 ```
+
+- `Y`：编译进固件
+- `M`：编译为独立 APK
 
 然后执行：
 
 ```sh
-./scripts/feeds update manaray
-./scripts/feeds install luci-app-manaray
+make -j"$(nproc)" V=s
+# 或只编译插件
+make package/luci-app-manaray/compile V=s
 ```
 
-*(后续更新代码只需在 `package/luci-app-manaray` 中 `git pull`，再重新执行 `make package/luci-app-manaray/compile V=s` 或整包编译。)*
+编译产物通常位于：
 
-## 目录结构
+```text
+bin/targets/<target>/<subtarget>/
+bin/packages/<architecture>/base/
+bin/packages/<architecture>/luci/
+```
+
+### 方法四：使用 OpenWrt 25.12 SDK
+
+在 SDK 根目录更新 feeds 并放入插件源码：
+
+```sh
+./scripts/feeds update luci
+./scripts/feeds install luci-base
+mkdir -p package/luci-app-manaray
+git clone https://github.com/unionkx/luci-app-manaray.git package/luci-app-manaray
+make defconfig
+make package/luci-app-manaray/compile V=s
+```
+
+查找并安装产物：
+
+```sh
+find bin/packages -type f -name 'luci-app-manaray*.apk'
+scp bin/packages/*/*/luci-app-manaray-*.apk root@<router-ip>:/tmp/
+```
+
+## 初始化配置
+
+插件默认禁用。首次使用：
+
+1. 在 `服务 → ManaRay → 节点` 中添加节点，或导入订阅。
+2. 在概览页选择当前节点。
+3. 根据网络环境确认 TPROXY、IPv6 和 LAN 接口配置。
+4. 保存并应用。
+5. 启用 ManaRay。
+
+主要 UCI 配置位于：
+
+```text
+/etc/config/manaray
+```
+
+关键设置：
+
+```uci
+config global 'global'
+    option enabled '1'
+    option current_node 'cfgXXXXXXXX'
+    option xray_bin '/usr/bin/xray'
+    option enable_tproxy '1'
+    option ipv6_proxy '1'
+    option lan_ifname 'br-lan'
+    option socks_port '10808'
+    option tproxy_port '10809'
+    option tproxy_mark '0x1'
+    option route_table '100'
+    option outbound_mark '255'
+    option asset_dir '/usr/share/xray'
+
+config rules 'rules'
+    option mode 'gfw'
+```
+
+## 服务管理
+
+```sh
+/etc/init.d/manaray start
+/etc/init.d/manaray stop
+/etc/init.d/manaray restart
+/etc/init.d/manaray reload
+/etc/init.d/manaray enable
+/etc/init.d/manaray disable
+```
+
+启动流程：
+
+1. 加载 UCI 配置。
+2. 探测 Xray 二进制。
+3. 生成临时配置。
+4. 执行 `xray run -test -c`。
+5. 校验通过后替换运行配置并启动 `procd` 实例。
+6. 校验失败时保留现有可用运行状态。
+
+## 状态与排错
+
+查看 Xray 和插件日志：
+
+```sh
+logread -e manaray
+logread -e xray
+```
+
+查看完整运行时配置和校验日志：
+
+```sh
+tail -n 100 /var/etc/manaray/gen.err
+tail -n 100 /var/etc/manaray/test.log
+cat /var/etc/manaray/config.json
+```
+
+检查 Xray：
+
+```sh
+which xray
+xray version
+XRAY_LOCATION_ASSET=/usr/share/xray xray run -test -c /var/etc/manaray/config.json
+```
+
+检查本地 SOCKS5：
+
+```sh
+curl --proxy socks5h://127.0.0.1:10808 -I https://www.google.com
+```
+
+检查透明代理：
+
+```sh
+nft list table inet manaray_tproxy
+ip rule
+ip route show table 100
+ip -6 rule
+ip -6 route show table 100
+```
+
+检查防火墙配置是否被意外修改：
+
+```sh
+uci changes firewall
+```
+
+正常重启后，除首次补充 fw4 include 外，`uci changes firewall` 通常应为空。
+
+## 紧急恢复
+
+如果透明代理影响联网，先停止插件并删除运行时 TPROXY：
+
+```sh
+/etc/init.d/manaray stop
+nft delete table inet manaray_tproxy 2>/dev/null || true
+ip rule del fwmark 0x1 lookup 100 2>/dev/null || true
+ip -6 rule del fwmark 0x1 lookup 100 2>/dev/null || true
+ip route flush table 100 2>/dev/null || true
+ip -6 route flush table 100 2>/dev/null || true
+```
+
+彻底移除插件及 fw4 include：
+
+```sh
+/etc/init.d/manaray cleanup
+```
+
+## 注意事项
+
+- 必须关闭软/硬件 Flow Offloading，否则透明代理可能绕过预期的 `mangle/prerouting` 钩子。
+- IPv6 代理需要路由器防火墙和上游链路支持；不支持时可关闭 `ipv6_proxy`。
+- 私有地址、链路本地地址、组播和部分保留网段会绕过代理。
+- Xray 配置、订阅 URL 和节点凭据可能包含敏感信息，不要在截图、日志或公开 Issue 中泄露。
+- 仓库应只提交占位配置和示例节点，不提交真实订阅地址、UUID、密码或密钥。
+- `/var/etc/manaray/` 中的运行时文件位于内存盘，重启后由插件重新生成。
+
+## GitHub Actions
+
+仓库包含 `.github/workflows/release-apk.yml`。工作流会：
+
+- 下载 OpenWrt 25.12 SDK
+- 编译 `luci-app-manaray` APK
+- 创建或更新 GitHub Release
+- 上传生成的 `.apk` 或兼容包产物
+
+触发方式：
+
+- 推送符合版本格式的 tag：`2026.12.30` 或 `v2026.12.30`
+- 在 GitHub Actions 页面手动运行 `Build & Release APK`
+
+手动运行时可填写 Release/tag 名称。
+
+## 项目结构
 
 ```text
 luci-app-manaray/
+├── .github/workflows/release-apk.yml
 ├── Makefile
+├── README.md
 ├── htdocs/luci-static/resources/view/manaray/
-│   ├── overview.js      # 概览与基本设置
-│   ├── nodes.js         # 节点管理
-│   ├── subscribe.js     # 订阅导入
-│   ├── rules.js         # 分流规则
-│   └── log.js           # 状态与日志
+│   ├── overview.js
+│   ├── nodes.js
+│   ├── subscribe.js
+│   ├── rules.js
+│   └── log.js
 └── root/
     ├── etc/
     │   ├── config/manaray
@@ -154,19 +306,12 @@ luci-app-manaray/
     │   └── uci-defaults/40_luci-manaray
     └── usr/
         ├── libexec/manaray/
-        │   ├── gen_config.uc   # 生成 /var/etc/manaray/config.json
-        │   ├── sub_update.uc   # 拉取并解析订阅
-        │   ├── tproxy.sh       # 管理 nftables TPROXY 与策略路由
-        │   └── fw4-hook.sh     # fw4 reload 自动恢复钩子
+        │   ├── gen_config.uc
+        │   ├── sub_update.uc
+        │   ├── tproxy.sh
+        │   └── fw4-hook.sh
         └── share/
             ├── luci/menu.d/luci-app-manaray.json
             └── rpcd/
                 ├── acl.d/luci-app-manaray.json
                 └── ucode/manaray
-```
-
-## 注意事项
-
-1. **关闭 Flow Offloading**：软件/硬件流量卸载可能导致转发包绕过 `mangle/prerouting`，使透明代理失效。
-2. **首次验证**：启用后建议先点“测试连通性”（经 `127.0.0.1:10808` SOCKS5 测试），确认节点本身正常再排查 TPROXY。
-3. **运行时配置**：生成的 `config.json` 与 `tproxy.nft` 位于 `/var/etc/manaray/`（内存盘），不频繁写入 Flash。
