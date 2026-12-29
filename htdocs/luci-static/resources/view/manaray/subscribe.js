@@ -21,11 +21,11 @@ var callClearSubNodes = rpc.declare({
 
 function summarizeResults(res) {
 	if (!res || !Array.isArray(res.results)) {
-		return (res && res.error) ? res.error : _('Unknown response.');
+		return (res && res.error) ? res.error : _('未知响应。');
 	}
 	var parts = res.results.map(function(r) {
-		if (r.ok) return r.id + ': OK (' + r.count + ' ' + _('nodes') + ')';
-		return r.id + ': ' + _('FAILED') + ' - ' + (r.error || '');
+		if (r.ok) return r.id + ': OK (' + r.count + ' 个节点)';
+		return r.id + ': 失败 - ' + (r.error || '');
 	});
 	return parts.join(' | ');
 }
@@ -43,17 +43,17 @@ return view.extend({
 			E('button', {
 				'class': 'cbi-button cbi-button-apply',
 				'click': function() {
-					ui.showModal(_('Updating Subscriptions'), [ E('p', { 'class': 'spinning' }, _('Fetching and parsing all enabled subscriptions...')) ]);
+					ui.showModal(_('正在更新订阅'), [ E('p', { 'class': 'spinning' }, _('正在获取并解析所有已启用订阅...')) ]);
 					callUpdateSub('').then(function(res) {
 						ui.hideModal();
 						ui.addNotification(null, E('p', {}, summarizeResults(res)), 'info');
 						window.location.reload();
 					}).catch(function(e) {
 						ui.hideModal();
-						ui.addNotification(null, E('p', {}, _('Update failed: ') + e.message), 'error');
+						ui.addNotification(null, E('p', {}, _('更新失败：') + e.message), 'error');
 					});
 				}
-			}, _('Update All Subscriptions'))
+			}, _('更新全部订阅'))
 		]);
 
 		var s = m.section(form.GridSection, 'subscribe', _('订阅列表'));
@@ -67,28 +67,28 @@ return view.extend({
 				'class': 'btn cbi-button cbi-button-apply',
 				'style': 'margin-right:4px;',
 				'click': ui.createHandlerFn(this, function() {
-					ui.showModal(_('Updating Subscription'), [ E('p', { 'class': 'spinning' }, _('Fetching and parsing...')) ]);
+					ui.showModal(_('正在更新订阅'), [ E('p', { 'class': 'spinning' }, _('正在获取并解析...')) ]);
 					return callUpdateSub(section_id).then(function(res) {
 						ui.hideModal();
 						ui.addNotification(null, E('p', {}, summarizeResults(res)), 'info');
 						window.location.reload();
 					}).catch(function(e) {
 						ui.hideModal();
-						ui.addNotification(null, E('p', {}, _('Error: ') + e.message), 'error');
+						ui.addNotification(null, E('p', {}, _('错误：') + e.message), 'error');
 					});
 				})
-			}, _('Update'));
+			}, _('更新'));
 
 			var btnClear = E('button', {
 				'class': 'btn cbi-button cbi-button-reset',
 				'style': 'margin-right:4px;',
 				'click': ui.createHandlerFn(this, function() {
 					return callClearSubNodes(section_id).then(function(res) {
-						ui.addNotification(null, E('p', {}, _('Removed %d imported nodes.').format(res ? (res.removed || 0) : 0)), 'info');
+						ui.addNotification(null, E('p', {}, _('已移除 %d 个导入节点。').format(res ? (res.removed || 0) : 0)), 'info');
 						window.location.reload();
 					});
 				})
-			}, _('Clear Nodes'));
+			}, _('清空节点'));
 
 			td.insertBefore(btnClear, td.firstChild);
 			td.insertBefore(btnUpdate, td.firstChild);

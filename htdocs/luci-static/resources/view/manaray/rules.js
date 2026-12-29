@@ -29,20 +29,20 @@ return view.extend({
 		o.value('global', _('全局代理模式'));
 		o.default = 'gfw';
 
-		o = s2.option(form.DynamicList, 'direct_domain', _('Custom Direct Domains'),
-			_('Examples: domain:example.cn, geosite:apple, full:www.example.com'));
+		o = s2.option(form.DynamicList, 'direct_domain', _('直连域名'),
+			_('示例：domain:example.cn、geosite:apple、full:www.example.com'));
 
-		o = s2.option(form.DynamicList, 'direct_ip', _('Custom Direct IPs / CIDRs'),
-			_('Examples: 1.2.3.4/32, 10.0.0.0/8, geoip:cn'));
+		o = s2.option(form.DynamicList, 'direct_ip', _('直连 IP / CIDR'),
+			_('示例：1.2.3.4/32、10.0.0.0/8、geoip:cn'));
 
-		o = s2.option(form.DynamicList, 'proxy_domain', _('Custom Proxy Domains'),
-			_('Examples: domain:google.com, geosite:openai'));
+		o = s2.option(form.DynamicList, 'proxy_domain', _('代理域名'),
+			_('示例：domain:google.com、geosite:openai'));
 
-		o = s2.option(form.DynamicList, 'proxy_ip', _('Custom Proxy IPs / CIDRs'),
-			_('Examples: 8.8.8.8/32, 1.1.1.1/32'));
+		o = s2.option(form.DynamicList, 'proxy_ip', _('代理 IP / CIDR'),
+			_('示例：8.8.8.8/32、1.1.1.1/32'));
 
-		o = s2.option(form.DynamicList, 'block_domain', _('Blocked Domains (Blackhole)'),
-			_('Examples: geosite:category-ads-all'));
+		o = s2.option(form.DynamicList, 'block_domain', _('拦截域名'),
+			_('示例：geosite:category-ads-all'));
 
 		o = s2.option(form.DummyValue, '_geoip_path', _('GeoIP 路径'));
 		o.cfgvalue = function() {

@@ -130,6 +130,7 @@ function parse_vless(line) {
 		port: '' + p.port,
 		uuid: trim(p.userinfo),
 		flow: trim(q.flow || ''),
+		encryption: trim(q.encryption || 'none') || 'none',
 		network: net,
 		security: sec,
 		ws_path: trim(q.path || '/'),

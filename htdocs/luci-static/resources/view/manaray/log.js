@@ -39,9 +39,9 @@ return view.extend({
 		var activeTab = 'service_log';
 
 		var diagContainer = E('div', { 'id': 'manaray-diag' }, [renderDiag(st)]);
-		var xrayPre = preBox('manaray-xray-log', logs.xray_log || _('No xray log entries found.'));
-		var svcPre = preBox('manaray-svc-log', logs.service_log || _('No manaray log entries found.'));
-		var errPre = preBox('manaray-last-err', logs.last_error || _('None'));
+		var xrayPre = preBox('manaray-xray-log', logs.xray_log || _('未找到 Xray 日志。'));
+		var svcPre = preBox('manaray-svc-log', logs.service_log || _('未找到 ManaRay 日志。'));
+		var errPre = preBox('manaray-last-err', logs.last_error || _('无'));
 		var tabBody = E('div', {}, [svcPre]);
 
 		function showTab(name) {
@@ -59,9 +59,9 @@ return view.extend({
 				var d = document.getElementById('manaray-diag');
 				if (d) { d.innerHTML = ''; d.appendChild(renderDiag(res[0] || {})); }
 				var l = res[1] || {};
-				xrayPre.textContent = l.xray_log || _('No xray log entries found.');
-				svcPre.textContent = l.service_log || _('No manaray log entries found.');
-				errPre.textContent = l.last_error || _('None');
+				xrayPre.textContent = l.xray_log || _('未找到 Xray 日志。');
+				svcPre.textContent = l.service_log || _('未找到 ManaRay 日志。');
+				errPre.textContent = l.last_error || _('无');
 			});
 		}
 
@@ -95,19 +95,19 @@ return view.extend({
 						}
 					} }, _('复制日志')),
 					E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() {
-						ui.showModal(_('Testing Proxy'), [E('p', { 'class': 'spinning' }, _('Testing SOCKS5 connectivity...'))]);
+						ui.showModal(_('测试代理'), [E('p', { 'class': 'spinning' }, _('正在测试 SOCKS5 连通性...'))]);
 						callTestProxy().then(function(res) {
 							ui.hideModal();
-							if (res && res.ok) ui.addNotification(null, E('p', {}, _('Proxy test passed (HTTP %s, %d ms).').format(res.http_code, res.latency_ms)), 'info');
-							else ui.addNotification(null, E('p', {}, _('Proxy test failed (HTTP %s).').format(res ? res.http_code : '000')), 'warning');
-						}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('Test error: ') + e.message), 'error'); });
+							if (res && res.ok) ui.addNotification(null, E('p', {}, _('代理测试通过（HTTP %s，%d ms）。').format(res.http_code, res.latency_ms)), 'info');
+							else ui.addNotification(null, E('p', {}, _('代理测试失败（HTTP %s）。').format(res ? res.http_code : '000')), 'warning');
+						}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('测试错误：') + e.message), 'error'); });
 					} }, _('测试连通性')),
 					E('button', { 'class': 'cbi-button cbi-button-action', 'click': function() {
-						ui.showModal(_('Restarting'), [E('p', { 'class': 'spinning' }, _('Restarting ManaRay service...'))]);
+						ui.showModal(_('正在重启'), [E('p', { 'class': 'spinning' }, _('正在重启 ManaRay 服务...'))]);
 						callServiceAction('restart').then(function() {
 							return new Promise(function(resolve) { setTimeout(resolve, 1500); }).then(refreshAll);
-						}).then(function() { ui.hideModal(); ui.addNotification(null, E('p', {}, _('ManaRay restarted.')), 'info'); })
-						.catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('Restart failed: ') + e.message), 'error'); });
+						}).then(function() { ui.hideModal(); ui.addNotification(null, E('p', {}, _('ManaRay 已重启。')), 'info'); })
+						.catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('重启失败：') + e.message), 'error'); });
 					} }, _('重启服务'))
 				])
 			]),

@@ -20,21 +20,21 @@ function badge(ok, yesText, noText) {
 }
 
 function renderStatusContent(st) {
-	if (!st || typeof st !== 'object') return E('em', {}, _('Loading...'));
+	if (!st || typeof st !== 'object') return E('em', {}, _('加载中...'));
 	return E('table', { 'class': 'table' }, [
 		E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left', 'width': '25%' }, _('Xray Core')),
 			E('td', { 'class': 'td left' }, [
-				badge(st.running, _('Running') + (st.pid ? ' (PID ' + st.pid + ')' : ''), _('Stopped')),
+				badge(st.running, _('运行中') + (st.pid ? ' (PID ' + st.pid + ')' : ''), _('已停止')),
 				'  ',
 				E('span', { 'style': 'color:#666;font-size:12px;' }, st.xray_version || ''),
-				st.xray_bin ? E('div', { 'style': 'color:#888;font-size:11px;margin-top:2px;' }, _('Binary') + ': ' + st.xray_bin) : ''
+				st.xray_bin ? E('div', { 'style': 'color:#888;font-size:11px;margin-top:2px;' }, _('二进制') + ': ' + st.xray_bin) : ''
 			])
 		]),
 		E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left' }, _('透明代理')),
 			E('td', { 'class': 'td left' }, [
-				badge(st.tproxy_active, _('Active'), _('Inactive')),
+				badge(st.tproxy_active, _('已启用'), _('未启用')),
 				'  ',
 				E('span', { 'style': 'color:#666;font-size:12px;' },
 					st.tproxy_active
@@ -44,7 +44,7 @@ function renderStatusContent(st) {
 		]),
 		E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left' }, _('当前节点')),
-			E('td', { 'class': 'td left' }, st.current_node_name ? st.current_node_name : E('em', {}, _('None selected')))
+			E('td', { 'class': 'td left' }, st.current_node_name ? st.current_node_name : E('em', {}, _('未选择')))
 		]),
 		E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left' }, _('规则数据')),
@@ -53,7 +53,7 @@ function renderStatusContent(st) {
 				' ',
 				badge(st.has_geoip, 'geoip.dat OK', 'geoip.dat Missing'),
 				'  ',
-				E('span', { 'style': 'color:#666;font-size:12px;' }, _('Nodes:') + ' ' + (st.node_count || 0) + ' · ' + (st.asset_dir || ''))
+				E('span', { 'style': 'color:#666;font-size:12px;' }, _('节点数：') + ' ' + (st.node_count || 0) + ' · ' + (st.asset_dir || ''))
 			])
 		])
 	]);
@@ -75,25 +75,25 @@ return view.extend({
 			renderStatusContent(status),
 			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' }, [
 				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() {
-					ui.showModal(_('Testing Proxy'), [E('p', { 'class': 'spinning' }, _('Testing SOCKS5 connectivity...'))]);
+					ui.showModal(_('测试代理'), [E('p', { 'class': 'spinning' }, _('正在测试 SOCKS5 连通性...'))]);
 					callTestProxy().then(function(res) {
 						ui.hideModal();
 						if (res && res.ok)
-							ui.addNotification(null, E('p', {}, _('Proxy test passed (HTTP %s, %d ms).').format(res.http_code, res.latency_ms)), 'info');
+							ui.addNotification(null, E('p', {}, _('代理测试通过（HTTP %s，%d ms）。').format(res.http_code, res.latency_ms)), 'info');
 						else
-							ui.addNotification(null, E('p', {}, _('Proxy test failed (HTTP %s).').format(res ? res.http_code : '000')), 'warning');
-					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('Test error: ') + e.message), 'error'); });
+							ui.addNotification(null, E('p', {}, _('代理测试失败（HTTP %s）。').format(res ? res.http_code : '000')), 'warning');
+					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('测试错误：') + e.message), 'error'); });
 				} }, _('测试连通性')),
 				E('button', { 'class': 'cbi-button cbi-button-action', 'click': function() {
-					ui.showModal(_('Restarting'), [E('p', { 'class': 'spinning' }, _('Restarting ManaRay service...'))]);
+					ui.showModal(_('正在重启'), [E('p', { 'class': 'spinning' }, _('正在重启 ManaRay 服务...'))]);
 					callServiceAction('restart').then(function() {
 						return new Promise(function(resolve) { setTimeout(resolve, 1500); }).then(callStatus);
 					}).then(function(st) {
 						ui.hideModal();
 						var el = document.getElementById('manaray-status-box');
 						if (el && st) el.replaceChild(renderStatusContent(st), el.children[1]);
-						ui.addNotification(null, E('p', {}, _('ManaRay restarted.')), 'info');
-					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('Restart failed: ') + e.message), 'error'); });
+						ui.addNotification(null, E('p', {}, _('ManaRay 已重启。')), 'info');
+					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('重启失败：') + e.message), 'error'); });
 				} }, _('重启服务'))
 			])
 		]);
@@ -208,7 +208,7 @@ return view.extend({
 			E('p', { 'style': 'color:#666;margin-bottom:8px;' }, _('更新规则数据后无需改节点配置；失败时保留旧文件。')),
 			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' }, [
 				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() {
-					ui.showModal(_('Updating GeoIP'), [E('p', { 'class': 'spinning' }, _('Downloading GeoIP data...'))]);
+					ui.showModal(_('正在更新 GeoIP'), [E('p', { 'class': 'spinning' }, _('正在下载 GeoIP 数据...'))]);
 					callUpdateGeoIP().then(function(r) {
 						ui.hideModal();
 						if (r && r.ok) ui.addNotification(null, E('p', {}, _('GeoIP 更新完成')), 'info');
@@ -216,7 +216,7 @@ return view.extend({
 					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('GeoIP 更新失败: ') + e.message), 'error'); });
 				} }, _('更新 GeoIP')),
 				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() {
-					ui.showModal(_('Updating GeoSite'), [E('p', { 'class': 'spinning' }, _('Downloading GeoSite data...'))]);
+					ui.showModal(_('正在更新 GeoSite'), [E('p', { 'class': 'spinning' }, _('正在下载 GeoSite 数据...'))]);
 					callUpdateGeoSite().then(function(r) {
 						ui.hideModal();
 						if (r && r.ok) ui.addNotification(null, E('p', {}, _('GeoSite 更新完成')), 'info');
@@ -224,14 +224,14 @@ return view.extend({
 					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('GeoSite 更新失败: ') + e.message), 'error'); });
 				} }, _('更新 GeoSite')),
 				E('button', { 'class': 'cbi-button cbi-button-action', 'click': function() {
-					ui.showModal(_('Checking Geo Update Source'), [E('p', { 'class': 'spinning' }, _('Checking update source...'))]);
+					ui.showModal(_('检查更新源'), [E('p', { 'class': 'spinning' }, _('正在检查更新源...'))]);
 					callCheckGeo().then(function(r) {
 						ui.hideModal();
 						var src = (r && r.source) || 'xray-rules-dat';
 						var url = (src === 'domain-list-community')
 							? 'https://github.com/v2fly/domain-list-community/releases'
 							: 'https://github.com/XTLS/Xray-rules-dat/releases';
-						ui.addNotification(null, E('p', {}, _('当前更新源: %s。发布页: ').format(src) + url), 'info');
+						ui.addNotification(null, E('p', {}, _('当前更新源：%s。发布页：').format(src) + url), 'info');
 					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('检查失败: ') + e.message), 'error'); });
 				} }, _('检查更新'))
 			])

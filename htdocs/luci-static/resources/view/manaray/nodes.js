@@ -27,10 +27,11 @@ return view.extend({
 		s.anonymous = true;
 		s.sortable = true;
 		s.nodescriptions = true;
+		s.addbtntitle = _('新增节点');
 
 		s.modaltitle = function(section_id) {
 			var name = uci.get('manaray', section_id, 'name');
-			return _('Edit Node') + (name ? ': ' + name : '');
+			return _('编辑节点') + (name ? ': ' + name : '');
 		};
 
 		s.renderRowActions = function(section_id) {
@@ -43,14 +44,14 @@ return view.extend({
 				'click': ui.createHandlerFn(this, function() {
 					return callSetCurrent(section_id).then(function(res) {
 						if (res && res.ok) {
-							ui.addNotification(null, E('p', {}, _('Switched active node.')), 'info');
+							ui.addNotification(null, E('p', {}, _('已切换当前节点。')), 'info');
 							window.location.reload();
 						} else {
-							ui.addNotification(null, E('p', {}, _('Failed to switch node.')), 'error');
+							ui.addNotification(null, E('p', {}, _('切换节点失败。')), 'error');
 						}
 					});
 				})
-			}, isCurrent ? _('Active') : _('Use'));
+			}, isCurrent ? _('使用中') : _('启用'));
 			td.insertBefore(btn, td.firstChild);
 			return td;
 		};
@@ -88,25 +89,27 @@ return view.extend({
 		o.modalonly = false;
 
 		o = s.option(form.ListValue, 'security', _('安全层'));
-		o.value('none', _('None'));
+		o.value('none', _('无'));
 		o.value('tls', 'TLS');
 		o.value('reality', 'REALITY');
 		o.default = 'tls';
 		o.modalonly = false;
 
 		// Protocol-specific fields (modal only)
-		o = s.option(form.Value, 'uuid', _('UUID'));
+		o = s.option(form.Value, 'uuid', _('UUID（必填）'));
 		o.depends('protocol', 'vmess');
 		o.depends('protocol', 'vless');
+		o.rmempty = false;
+		o.placeholder = 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx';
 		o.modalonly = true;
 
-		o = s.option(form.Value, 'alter_id', _('AlterID'));
+		o = s.option(form.Value, 'alter_id', _('AlterID（VMess）'));
 		o.depends('protocol', 'vmess');
 		o.datatype = 'uinteger';
 		o.default = '0';
 		o.modalonly = true;
 
-		o = s.option(form.ListValue, 'security_method', _('VMess Encryption'));
+		o = s.option(form.ListValue, 'security_method', _('VMess 加密方式'));
 		o.depends('protocol', 'vmess');
 		o.value('auto', 'auto');
 		o.value('aes-128-gcm', 'aes-128-gcm');
@@ -116,15 +119,22 @@ return view.extend({
 		o.default = 'auto';
 		o.modalonly = true;
 
-		o = s.option(form.Value, 'flow', _('VLESS Flow'));
+		o = s.option(form.Value, 'flow', _('VLESS Flow（xtls-rprx-vision 可选）'));
 		o.depends('protocol', 'vless');
 		o.placeholder = 'xtls-rprx-vision';
 		o.modalonly = true;
 
-		o = s.option(form.Value, 'password', _('Password'));
+		o = s.option(form.Value, 'encryption', _('VLESS Encryption'));
+		o.depends('protocol', 'vless');
+		o.default = 'none';
+		o.placeholder = 'none';
+		o.modalonly = true;
+
+		o = s.option(form.Value, 'password', _('密码（必填）'));
 		o.depends('protocol', 'trojan');
 		o.depends('protocol', 'shadowsocks');
 		o.password = true;
+		o.rmempty = false;
 		o.modalonly = true;
 
 		o = s.option(form.ListValue, 'ss_method', _('Shadowsocks Cipher'));

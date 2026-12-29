@@ -136,7 +136,7 @@ function build_proxy_outbound(node, outbound_mark) {
 	} else if (proto == 'vless') {
 		let user = {
 			id: trim(node.uuid || ''),
-			encryption: 'none'
+			encryption: trim(node.encryption || 'none') || 'none'
 		};
 		if (node.flow && length(trim(node.flow)) > 0) {
 			user.flow = trim(node.flow);
