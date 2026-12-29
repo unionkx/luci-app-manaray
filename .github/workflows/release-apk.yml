@@ -35,9 +35,17 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
           fi
           PKG_VER="${TAG#v}"
+          PKG_REL="1"
+          case "$PKG_VER" in
+            *-r[0-9]*)
+              PKG_REL="${PKG_VER##*-r}"
+              PKG_VER="${PKG_VER%-r*}"
+              ;;
+          esac
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "pkg_ver=${PKG_VER}" >> "$GITHUB_OUTPUT"
-          echo "Building version: ${PKG_VER} (tag: ${TAG})"
+          echo "pkg_rel=${PKG_REL}" >> "$GITHUB_OUTPUT"
+          echo "Building version: ${PKG_VER}-${PKG_REL} (tag: ${TAG})"
 
       - name: Validate plugin sources
         run: |
@@ -82,6 +90,7 @@ jobs:
           mkdir -p package/luci-app-manaray
           rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/" package/luci-app-manaray/
           sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${{ steps.ver.outputs.pkg_ver }}/" package/luci-app-manaray/Makefile
+          sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=${{ steps.ver.outputs.pkg_rel }}/" package/luci-app-manaray/Makefile
 
       - name: Compile luci-app-manaray
         run: |
