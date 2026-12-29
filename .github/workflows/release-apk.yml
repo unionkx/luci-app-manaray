@@ -77,7 +77,7 @@ jobs:
           SDK="${RUNNER_TEMP}/sdk"
           cd "$SDK"
           ./scripts/feeds update luci
-          ./scripts/feeds install luci-base
+          ./scripts/feeds install -a -p luci
           rm -rf package/luci-app-manaray
           mkdir -p package/luci-app-manaray
           rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/" package/luci-app-manaray/
@@ -94,6 +94,18 @@ jobs:
           find bin/packages -type f \( -name 'luci-app-manaray*.apk' -o -name 'luci-app-manaray*.ipk' \) -print -exec cp -v {} "${RUNNER_TEMP}/out/" \;
           ls -lh "${RUNNER_TEMP}/out/"
           test -n "$(ls -A "${RUNNER_TEMP}/out/")"
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-failure-logs
+          path: |
+            /tmp/openwrt-*/logs/**
+            /tmp/openwrt-*/build_dir/**/.*.log
+            /tmp/openwrt-*/logs/.*
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Publish GitHub Release
         env:
