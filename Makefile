@@ -3,7 +3,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-manaray
-PKG_VERSION:=2026.12.30
+PKG_VERSION:=261230
 PKG_RELEASE:=1
 
 LUCI_TITLE:=LuCI support for ManaRay (lightweight Xray TPROXY manager)
