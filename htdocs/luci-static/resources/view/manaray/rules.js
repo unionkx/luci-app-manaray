@@ -12,25 +12,7 @@ return view.extend({
 		var m = new form.Map('manaray', _('分流规则'),
 			_('配置 Xray 分流模式与自定义域名/IP 规则。私有地址始终直连。'));
 
-		var s = m.section(form.NamedSection, 'global', 'global', _('分流设置'));
-		s.anonymous = true;
-
 		var o;
-		o = s.option(form.Flag, 'enable_transparent', _('启用透明代理'),
-			_('使用 fw4/nftables 接管局域网流量。请关闭软/硬件 Flow Offloading 以避免绕过代理规则。'));
-		o.rmempty = false;
-
-		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'));
-		o.value('tproxy', _('透明代理（TPROXY，支持 TCP/UDP）'));
-		o.depends('enable_transparent', '1');
-		o.default = 'tproxy';
-		o.rmempty = false;
-		o.description = _('当前版本仅支持 TPROXY（fw4/nftables）。');
-
-		o = s.option(form.Flag, 'ipv6_proxy', _('启用 IPv6 透明代理'));
-		o.depends('enable_transparent', '1');
-		o.default = '1';
-		o.rmempty = false;
 
 		var s2 = m.section(form.NamedSection, 'rules', 'rules', _('分流规则'));
 		s2.anonymous = true;

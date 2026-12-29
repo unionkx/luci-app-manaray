@@ -205,7 +205,7 @@ let enable_tproxy = (enable_transparent == null || enable_transparent == '')
 	? as_bool(g.enable_tproxy, true)
 	: as_bool(enable_transparent, true);
 let proxy_mode = g.proxy_mode || 'tproxy';
-if (proxy_mode != 'tproxy') proxy_mode = 'tproxy'; // REDIRECT not supported yet; keep TPROXY only
+if (proxy_mode != 'tproxy' && proxy_mode != 'redirect') proxy_mode = 'tproxy';
 let loglevel = g.loglevel || 'warning';
 let dns_foreign = trim(g.dns_foreign || '1.1.1.1');
 let dns_domestic = trim(g.dns_domestic || '223.5.5.5');
@@ -224,25 +224,28 @@ let inbounds = [
 ];
 
 if (enable_tproxy) {
-	push(inbounds, {
+	let transparent = {
 		tag: 'transparent-in',
 		port: tproxy_port,
 		protocol: 'dokodemo-door',
 		settings: {
-			network: 'tcp,udp',
+			network: (proxy_mode == 'redirect') ? 'tcp' : 'tcp,udp',
 			followRedirect: true
-		},
-		streamSettings: {
-			sockopt: {
-				tproxy: 'tproxy'
-			}
 		},
 		sniffing: {
 			enabled: true,
-			destOverride: [ 'http', 'tls', 'quic' ],
+			destOverride: (proxy_mode == 'redirect') ? [ 'http', 'tls' ] : [ 'http', 'tls', 'quic' ],
 			routeOnly: true
 		}
-	});
+	};
+	if (proxy_mode != 'redirect') {
+		transparent.streamSettings = {
+			sockopt: {
+				tproxy: 'tproxy'
+			}
+		};
+	}
+	push(inbounds, transparent);
 }
 
 let mode = r.mode || 'gfw';

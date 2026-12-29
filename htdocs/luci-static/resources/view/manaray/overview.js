@@ -6,29 +6,15 @@
 'require ui';
 'require poll';
 
-var callStatus = rpc.declare({
-	object: 'luci.manaray',
-	method: 'status',
-	expect: {}
-});
-
-var callTestProxy = rpc.declare({
-	object: 'luci.manaray',
-	method: 'test_proxy',
-	expect: {}
-});
-
-var callServiceAction = rpc.declare({
-	object: 'luci.manaray',
-	method: 'service_action',
-	params: ['action'],
-	expect: {}
-});
+var callStatus = rpc.declare({ object: 'luci.manaray', method: 'status', expect: {} });
+var callTestProxy = rpc.declare({ object: 'luci.manaray', method: 'test_proxy', expect: {} });
+var callServiceAction = rpc.declare({ object: 'luci.manaray', method: 'service_action', params: ['action'], expect: {} });
+var callUpdateGeoIP = rpc.declare({ object: 'luci.manaray', method: 'update_geoip', expect: {} });
+var callUpdateGeoSite = rpc.declare({ object: 'luci.manaray', method: 'update_geosite', expect: {} });
 
 function badge(ok, yesText, noText) {
 	return E('span', {
-		'style': 'display:inline-block;padding:2px 8px;border-radius:4px;font-size:12px;color:#fff;background:' +
-			(ok ? '#2b8a3e' : '#c92a2a')
+		'style': 'display:inline-block;padding:2px 8px;border-radius:4px;font-size:12px;color:#fff;background:' + (ok ? '#2b8a3e' : '#c92a2a')
 	}, ok ? yesText : noText);
 }
 
@@ -45,30 +31,28 @@ function renderStatusContent(st) {
 			])
 		]),
 		E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td left' }, _('TPROXY (fw4/nftables)')),
+			E('td', { 'class': 'td left' }, _('透明代理')),
 			E('td', { 'class': 'td left' }, [
 				badge(st.tproxy_active, _('Active'), _('Inactive')),
 				'  ',
 				E('span', { 'style': 'color:#666;font-size:12px;' },
 					st.tproxy_active
-						? ('IPv4: ' + (st.route_v4_active ? 'OK' : 'OFF') + ' / IPv6: ' + ((st.ipv6_proxy === '1' || st.ipv6_proxy === 1) ? (st.route_v6_active ? 'OK' : 'OFF') : 'Disabled'))
+						? ((st.proxy_mode || 'tproxy').toUpperCase() + ' · IPv4: ' + (st.route_v4_active ? 'OK' : 'OFF') + ' / IPv6: ' + ((st.ipv6_proxy === '1' || st.ipv6_proxy === 1) ? (st.route_v6_active ? 'OK' : 'OFF') : 'Disabled'))
 						: _('当前未运行'))
 			])
 		]),
 		E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td left' }, _('Current Node')),
-			E('td', { 'class': 'td left' },
-				st.current_node_name ? st.current_node_name : E('em', {}, _('None selected')))
+			E('td', { 'class': 'td left' }, _('当前节点')),
+			E('td', { 'class': 'td left' }, st.current_node_name ? st.current_node_name : E('em', {}, _('None selected')))
 		]),
 		E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td left' }, _('Routing Assets')),
+			E('td', { 'class': 'td left' }, _('规则数据')),
 			E('td', { 'class': 'td left' }, [
 				badge(st.has_geosite, 'geosite.dat OK', 'geosite.dat Missing'),
 				' ',
 				badge(st.has_geoip, 'geoip.dat OK', 'geoip.dat Missing'),
 				'  ',
-				E('span', { 'style': 'color:#666;font-size:12px;' },
-					_('Nodes:') + ' ' + (st.node_count || 0))
+				E('span', { 'style': 'color:#666;font-size:12px;' }, _('Nodes:') + ' ' + (st.node_count || 0) + ' · ' + (st.asset_dir || ''))
 			])
 		])
 	]);
@@ -76,68 +60,49 @@ function renderStatusContent(st) {
 
 return view.extend({
 	load: function() {
-		return Promise.all([
-			uci.load('manaray'),
-			callStatus()
-		]);
+		return Promise.all([uci.load('manaray'), callStatus()]);
 	},
 
 	render: function(data) {
 		var status = data[1] || {};
+		var m = new form.Map('manaray', _('ManaRay'), _('用于 OpenWrt 25.12 的轻量 Xray 管理插件，支持透明代理和分流规则。'));
+
 		var statusBox = E('div', { 'id': 'manaray-status-box', 'class': 'cbi-section' }, [
-			E('h3', {}, _('Service Status')),
+			E('div', { 'class': 'alert-message warning', 'style': 'margin-bottom:10px;' },
+				_('使用 TPROXY 透明代理时，请在防火墙中关闭软件/硬件 Flow Offloading；REDIRECT 模式仅适用于 TCP，不承诺 UDP/IPv6 能力。')),
+			E('h3', {}, _('服务状态')),
 			renderStatusContent(status),
 			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' }, [
-				E('button', {
-					'class': 'cbi-button cbi-button-apply',
-					'click': function() {
-						ui.showModal(_('Testing Proxy'), [ E('p', { 'class': 'spinning' }, _('Testing SOCKS5 connectivity...')) ]);
-						callTestProxy().then(function(res) {
-							ui.hideModal();
-							if (res && res.ok) {
-								ui.addNotification(null, E('p', {}, _('Proxy test passed (HTTP %s, %d ms).').format(res.http_code, res.latency_ms)), 'info');
-							} else {
-								ui.addNotification(null, E('p', {}, _('Proxy test failed (HTTP %s).').format(res ? res.http_code : '000')), 'warning');
-							}
-						}).catch(function(e) {
-							ui.hideModal();
-							ui.addNotification(null, E('p', {}, _('Test error: ') + e.message), 'error');
-						});
-					}
-				}, _('Test Connectivity')),
-				E('button', {
-					'class': 'cbi-button cbi-button-action',
-					'click': function() {
-						ui.showModal(_('Restarting'), [ E('p', { 'class': 'spinning' }, _('Restarting ManaRay service...')) ]);
-						callServiceAction('restart').then(function() {
-							return new Promise(function(resolve) { setTimeout(resolve, 1500); }).then(callStatus);
-						}).then(function(st) {
-							ui.hideModal();
-							var el = document.getElementById('manaray-status-box');
-							if (el && st) {
-								el.replaceChild(renderStatusContent(st), el.children[1]);
-							}
-							ui.addNotification(null, E('p', {}, _('ManaRay restarted.')), 'info');
-						}).catch(function(e) {
-							ui.hideModal();
-							ui.addNotification(null, E('p', {}, _('Restart failed: ') + e.message), 'error');
-						});
-					}
-				}, _('Restart Service'))
+				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() {
+					ui.showModal(_('Testing Proxy'), [E('p', { 'class': 'spinning' }, _('Testing SOCKS5 connectivity...'))]);
+					callTestProxy().then(function(res) {
+						ui.hideModal();
+						if (res && res.ok)
+							ui.addNotification(null, E('p', {}, _('Proxy test passed (HTTP %s, %d ms).').format(res.http_code, res.latency_ms)), 'info');
+						else
+							ui.addNotification(null, E('p', {}, _('Proxy test failed (HTTP %s).').format(res ? res.http_code : '000')), 'warning');
+					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('Test error: ') + e.message), 'error'); });
+				} }, _('测试连通性')),
+				E('button', { 'class': 'cbi-button cbi-button-action', 'click': function() {
+					ui.showModal(_('Restarting'), [E('p', { 'class': 'spinning' }, _('Restarting ManaRay service...'))]);
+					callServiceAction('restart').then(function() {
+						return new Promise(function(resolve) { setTimeout(resolve, 1500); }).then(callStatus);
+					}).then(function(st) {
+						ui.hideModal();
+						var el = document.getElementById('manaray-status-box');
+						if (el && st) el.replaceChild(renderStatusContent(st), el.children[1]);
+						ui.addNotification(null, E('p', {}, _('ManaRay restarted.')), 'info');
+					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('Restart failed: ') + e.message), 'error'); });
+				} }, _('重启服务'))
 			])
 		]);
 
 		poll.add(function() {
 			return callStatus().then(function(st) {
 				var el = document.getElementById('manaray-status-box');
-				if (el && el.children[1]) {
-					el.replaceChild(renderStatusContent(st), el.children[1]);
-				}
+				if (el && el.children[1]) el.replaceChild(renderStatusContent(st), el.children[1]);
 			});
 		}, 5);
-
-		var m = new form.Map('manaray', _('ManaRay'),
-			_('用于 OpenWrt 25.12 的轻量 Xray 管理插件，支持透明代理和分流规则。'));
 
 		var s = m.section(form.NamedSection, 'global', 'global', _('基本设置'));
 		s.anonymous = true;
@@ -147,49 +112,66 @@ return view.extend({
 		o.rmempty = false;
 
 		o = s.option(form.ListValue, 'current_node', _('当前节点'));
-		o.value('', _('-- Select a node --'));
+		o.value('', _('-- 选择节点 --'));
 		uci.sections('manaray', 'node', function(n) {
 			var label = n.name || ((n.address || '') + ':' + (n.port || ''));
 			o.value(n['.name'], '[' + (n.protocol || 'vmess').toUpperCase() + '] ' + label);
 		});
 
+		o = s.option(form.Flag, 'enable_transparent', _('启用透明代理'),
+			_('使用 fw4/nftables 接管局域网流量。关闭软/硬件 Flow Offloading 以避免绕过代理规则。'));
+		o.rmempty = false;
 
+		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'));
+		o.value('tproxy', _('TPROXY（TCP/UDP）'));
+		o.value('redirect', _('REDIRECT（仅 TCP）'));
+		o.depends('enable_transparent', '1');
+		o.default = 'tproxy';
+		o.rmempty = false;
+		o.description = _('TPROXY 支持 TCP/UDP；REDIRECT 仅适用于 TCP，不承诺 UDP/IPv6 能力。');
 
-		o = s.option(form.Value, 'lan_ifname', _('LAN Interface'));
+		o = s.option(form.Flag, 'ipv6_proxy', _('启用 IPv6 双栈'));
+		o.depends({ 'enable_transparent': '1', 'proxy_mode': 'tproxy' });
+		o.default = '1';
+		o.rmempty = false;
+
+		o = s.option(form.Value, 'lan_ifname', _('LAN 接口'));
 		o.depends('enable_transparent', '1');
 		o.default = 'br-lan';
 		o.placeholder = 'br-lan';
 
-		o = s.option(form.Value, 'socks_port', _('Local SOCKS5 Port'));
+		o = s.option(form.Value, 'socks_port', _('本地 SOCKS5 端口'));
 		o.datatype = 'port';
 		o.default = '10808';
 
-		o = s.option(form.Value, 'tproxy_port', _('TPROXY Listen Port'));
+		o = s.option(form.Value, 'tproxy_port', _('TPROXY / REDIRECT 监听端口'));
 		o.depends('enable_transparent', '1');
 		o.datatype = 'port';
 		o.default = '10809';
 
-		o = s.option(form.Value, 'outbound_mark', _('Outbound Anti-loop Mark'));
+		o = s.option(form.Value, 'outbound_mark', _('出站防回环标记'));
 		o.datatype = 'uinteger';
 		o.default = '255';
-		o.description = _('Matches sockopt.mark in Xray outbounds and bypass rule in nftables (default 255 / 0xff).');
+		o.description = _('匹配 Xray 出站 sockopt.mark 与 nftables 绕行规则（默认 255 / 0xff）。');
 
-		o = s.option(form.Value, 'dns_foreign', _('Foreign DNS (GFW)'));
+		o = s.option(form.Value, 'dns_foreign', _('国外 DNS'));
 		o.default = '1.1.1.1';
 
-		o = s.option(form.Value, 'dns_domestic', _('Domestic DNS (CN)'));
+		o = s.option(form.Value, 'dns_domestic', _('国内 DNS'));
 		o.default = '223.5.5.5';
 
-		o = s.option(form.Value, 'xray_bin', _('Xray Binary Path'));
+		o = s.option(form.Value, 'xray_bin', _('Xray 二进制路径'));
 		o.default = '/usr/bin/xray';
 		o.placeholder = '/usr/bin/xray';
-		o.description = _('Path to Xray executable. Auto-fallback: /usr/bin/xray, /usr/local/bin/xray.');
+		o.description = _('自动回退：/usr/bin/xray、/usr/local/bin/xray。');
 
-		o = s.option(form.Value, 'asset_dir', _('Geo Data Directory'));
+		o = s.option(form.Value, 'asset_dir', _('规则目录（Geo 数据目录）'));
+		o.value('/usr/share/xray', '/usr/share/xray');
+		o.value('/usr/share/v2ray', '/usr/share/v2ray');
 		o.default = '/usr/share/xray';
-		o.description = _('Directory containing geosite.dat and geoip.dat.');
+		o.description = _('目录中应包含 geoip.dat 和 geosite.dat。');
 
-		o = s.option(form.ListValue, 'loglevel', _('Log Level'));
+		o = s.option(form.ListValue, 'loglevel', _('日志级别'));
 		o.value('debug', 'debug');
 		o.value('info', 'info');
 		o.value('warning', 'warning');
@@ -197,8 +179,31 @@ return view.extend({
 		o.value('none', 'none');
 		o.default = 'warning';
 
+		var geoBar = E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, _('GeoIP / GeoSite 规则数据更新')),
+			E('p', { 'style': 'color:#666' }, _('更新规则数据后无需改节点配置；失败时保留旧文件。')),
+			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' }, [
+				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() {
+					ui.showModal(_('Updating GeoIP'), [E('p', { 'class': 'spinning' }, _('Downloading GeoIP data...'))]);
+					callUpdateGeoIP().then(function(r) {
+						ui.hideModal();
+						if (r && r.ok) ui.addNotification(null, E('p', {}, _('GeoIP 更新完成')), 'info');
+						else ui.addNotification(null, E('p', {}, _('GeoIP 更新失败: ') + ((r && r.error) || '')), 'error');
+					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('GeoIP 更新失败: ') + e.message), 'error'); });
+				} }, _('更新 GeoIP')),
+				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() {
+					ui.showModal(_('Updating GeoSite'), [E('p', { 'class': 'spinning' }, _('Downloading GeoSite data...'))]);
+					callUpdateGeoSite().then(function(r) {
+						ui.hideModal();
+						if (r && r.ok) ui.addNotification(null, E('p', {}, _('GeoSite 更新完成')), 'info');
+						else ui.addNotification(null, E('p', {}, _('GeoSite 更新失败: ') + ((r && r.error) || '')), 'error');
+					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('GeoSite 更新失败: ') + e.message), 'error'); });
+				} }, _('更新 GeoSite'))
+			])
+		]);
+
 		return m.render().then(function(mapEl) {
-			return E('div', {}, [ statusBox, mapEl ]);
+			return E('div', {}, [statusBox, mapEl, geoBar]);
 		});
 	}
 });

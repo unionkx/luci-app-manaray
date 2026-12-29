@@ -52,6 +52,7 @@ validate_opts() {
 		return 1
 	fi
 	case "$IPV6_PROXY" in 0|1) ;; *) log_err "invalid ipv6_proxy: $IPV6_PROXY"; return 1 ;; esac
+	case "$PROXY_MODE" in tproxy|redirect) ;; *) log_err "invalid proxy_mode: $PROXY_MODE"; return 1 ;; esac
 	if ! is_safe_ifname "$LAN_IFNAME"; then
 		log_err "invalid lan_ifname: $LAN_IFNAME"
 		return 1
@@ -66,7 +67,8 @@ load_opts() {
 	OUTBOUND_MARK="$(uci -q get manaray.global.outbound_mark || echo 255)"
 	IPV6_PROXY="$(uci -q get manaray.global.ipv6_proxy || echo 1)"
 	LAN_IFNAME="$(uci -q get manaray.global.lan_ifname || echo br-lan)"
-	PROXY_MODE="tproxy"
+	PROXY_MODE="$(uci -q get manaray.global.proxy_mode || echo tproxy)"
+	[ "$PROXY_MODE" = "redirect" ] && IPV6_PROXY="0"
 	validate_opts
 }
 
@@ -93,10 +95,41 @@ outmark_hex() {
 
 write_nft() {
 	mkdir -p "$CONF_DIR"
-	local om_hex if_match ipv4_capture
+	local om_hex if_match
 	om_hex="$(outmark_hex "$OUTBOUND_MARK")" || return 1
 	if_match="iifname != \"$LAN_IFNAME\" return"
-	ipv4_capture="meta nfproto ipv4 meta l4proto { tcp, udp } tproxy ip to 127.0.0.1:$TPROXY_PORT meta mark set $TPROXY_MARK accept"
+
+	if [ "$PROXY_MODE" = "redirect" ]; then
+		cat <<EOF > "$NFT_FILE"
+table inet $TABLE_NAME {
+	set lan_bypass_v4 {
+		type ipv4_addr
+		flags interval
+		elements = {
+			0.0.0.0/8,
+			10.0.0.0/8,
+			100.64.0.0/10,
+			127.0.0.0/8,
+			169.254.0.0/16,
+			172.16.0.0/12,
+			192.168.0.0/16,
+			224.0.0.0/4,
+			240.0.0.0/4
+		}
+	}
+
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		$if_match
+		meta mark $om_hex return
+		fib daddr type { broadcast, multicast, local } return
+		meta nfproto ipv4 meta l4proto tcp ip daddr @lan_bypass_v4 return
+		meta nfproto ipv4 meta l4proto tcp redirect to :$TPROXY_PORT
+	}
+}
+EOF
+		return 0
+	fi
 
 	cat <<EOF > "$NFT_FILE"
 table inet $TABLE_NAME {
@@ -139,7 +172,7 @@ table inet $TABLE_NAME {
 		fib daddr type { broadcast, multicast, local } return
 
 		meta nfproto ipv4 ip daddr @lan_bypass_v4 return
-		$ipv4_capture
+		meta nfproto ipv4 meta l4proto { tcp, udp } tproxy ip to 127.0.0.1:$TPROXY_PORT meta mark set $TPROXY_MARK accept
 EOF
 
 	if [ "$IPV6_PROXY" = "1" ]; then
@@ -161,29 +194,29 @@ clear_routes_for() {
 	local mark="$1"
 	local table="$2"
 	[ -n "$mark" ] && [ -n "$table" ] || return 0
-	while ip rule show | grep -qE "fwmark  lookup ([[:space:]]|$)"; do
+	while ip rule show | grep -qE "fwmark $mark lookup $table([[:space:]]|$)"; do
 		ip rule del fwmark "$mark" lookup "$table" 2>/dev/null || break
 	done
 	ip route flush table "$table" 2>/dev/null
-	while ip -6 rule show | grep -qE "fwmark  lookup ([[:space:]]|$)"; do
+	while ip -6 rule show | grep -qE "fwmark $mark lookup $table([[:space:]]|$)"; do
 		ip -6 rule del fwmark "$mark" lookup "$table" 2>/dev/null || break
 	done
 	ip -6 route flush table "$table" 2>/dev/null
 }
 
 apply_routes() {
-	ip rule show | grep -qE "fwmark  lookup ([[:space:]]|$)" || \
+	ip rule show | grep -qE "fwmark $TPROXY_MARK lookup $ROUTE_TABLE([[:space:]]|$)" || \
 		ip rule add fwmark "$TPROXY_MARK" lookup "$ROUTE_TABLE" pref "$ROUTE_TABLE"
 	ip route replace local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || \
 		ip route add local 0.0.0.0/0 dev lo table "$ROUTE_TABLE"
 
 	if [ "$IPV6_PROXY" = "1" ]; then
-		ip -6 rule show | grep -qE "fwmark  lookup ([[:space:]]|$)" || \
+		ip -6 rule show | grep -qE "fwmark $TPROXY_MARK lookup $ROUTE_TABLE([[:space:]]|$)" || \
 			ip -6 rule add fwmark "$TPROXY_MARK" lookup "$ROUTE_TABLE" pref "$ROUTE_TABLE"
 		ip -6 route replace local ::/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || \
 			ip -6 route add local ::/0 dev lo table "$ROUTE_TABLE"
 	else
-		while ip -6 rule show | grep -qE "fwmark  lookup ([[:space:]]|$)"; do
+		while ip -6 rule show | grep -qE "fwmark $TPROXY_MARK lookup $ROUTE_TABLE([[:space:]]|$)"; do
 			ip -6 rule del fwmark "$TPROXY_MARK" lookup "$ROUTE_TABLE" 2>/dev/null || break
 		done
 		ip -6 route flush table "$ROUTE_TABLE" 2>/dev/null
@@ -213,7 +246,13 @@ start_tproxy() {
 		fi
 	fi
 
-	apply_routes
+	if [ "$PROXY_MODE" = "tproxy" ]; then
+		apply_routes
+	else
+		# Redirect mode does not use fwmark policy routing.
+		clear_routes_for "$TPROXY_MARK" "$ROUTE_TABLE"
+	fi
+
 	nft delete table inet "$TABLE_NAME" >/dev/null 2>&1
 	if ! nft -f "$NFT_FILE"; then
 		log_err "failed to load nft rules from $NFT_FILE"
