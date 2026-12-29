@@ -62,25 +62,7 @@ ssh root@<router-ip> "apk add --allow-untrusted /tmp/luci-app-manaray-*.apk"
 
 如果使用已签名或带可信密钥的包仓库，可省略 `--allow-untrusted`。
 
-### 方法二：直接复制开发文件
-
-适合开发和快速测试，不需要编译包：
-
-```sh
-scp -r root/* root@<router-ip>:/
-scp -r htdocs/* root@<router-ip>:/www/
-ssh root@<router-ip> "chmod +x /etc/init.d/manaray /etc/uci-defaults/40_luci-manaray; /etc/uci-defaults/40_luci-manaray"
-```
-
-复制完成后清理浏览器缓存并刷新 LuCI 页面，菜单应位于：
-
-```text
-服务 → ManaRay
-```
-
-子页面：概览、节点、订阅、分流规则、状态与日志。
-
-### 方法三：编译进 OpenWrt 固件
+### 方法二：编译进 OpenWrt 固件
 
 在 OpenWrt 25.12 源码根目录：
 
@@ -116,7 +98,7 @@ bin/packages/<architecture>/base/
 bin/packages/<architecture>/luci/
 ```
 
-### 方法四：使用 OpenWrt 25.12 SDK
+### 方法三：使用 OpenWrt 25.12 SDK
 
 在 SDK 根目录更新 feeds 并放入插件源码：
 
