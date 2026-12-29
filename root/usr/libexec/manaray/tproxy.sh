@@ -12,8 +12,7 @@ load_opts() {
 	OUTBOUND_MARK="$(uci -q get manaray.global.outbound_mark || echo 255)"
 	IPV6_PROXY="$(uci -q get manaray.global.ipv6_proxy || echo 1)"
 	LAN_IFNAME="$(uci -q get manaray.global.lan_ifname || echo br-lan)"
-	PROXY_MODE="$(uci -q get manaray.global.proxy_mode || echo tproxy)"
-	[ "$PROXY_MODE" = "redirect" ] || PROXY_MODE="tproxy"
+	PROXY_MODE="tproxy"
 }
 
 save_state() {
@@ -42,11 +41,7 @@ write_nft() {
 	local om_hex if_match
 	om_hex="$(outmark_hex "$OUTBOUND_MARK")"
 	if_match="iifname != \"$LAN_IFNAME\" return"
-	if [ "$PROXY_MODE" = "redirect" ]; then
-		ipv4_capture="meta nfproto ipv4 meta l4proto tcp redirect to :$TPROXY_PORT"
-	else
-		ipv4_capture="meta nfproto ipv4 meta l4proto { tcp, udp } tproxy ip to 127.0.0.1:$TPROXY_PORT meta mark set $TPROXY_MARK accept"
-	fi
+	ipv4_capture="meta nfproto ipv4 meta l4proto { tcp, udp } tproxy ip to 127.0.0.1:$TPROXY_PORT meta mark set $TPROXY_MARK accept"
 
 	cat <<EOF > "$NFT_FILE"
 table inet $TABLE_NAME {
@@ -92,7 +87,7 @@ table inet $TABLE_NAME {
 		$ipv4_capture
 EOF
 
-	if [ "$IPV6_PROXY" = "1" ] && [ "$PROXY_MODE" = "tproxy" ]; then
+	if [ "$IPV6_PROXY" = "1" ]; then
 		cat <<EOF >> "$NFT_FILE"
 
 		meta nfproto ipv6 meta l4proto ipv6-icmp return
@@ -127,7 +122,7 @@ apply_routes() {
 	ip route show table "$ROUTE_TABLE" | grep -q "local default dev lo" || \
 		ip route add local 0.0.0.0/0 dev lo table "$ROUTE_TABLE"
 
-	if [ "$IPV6_PROXY" = "1" ] && [ "$PROXY_MODE" = "tproxy" ]; then
+	if [ "$IPV6_PROXY" = "1" ]; then
 		ip -6 rule show | grep -q "fwmark $TPROXY_MARK lookup $ROUTE_TABLE" || \
 			ip -6 rule add fwmark "$TPROXY_MARK" lookup "$ROUTE_TABLE" pref "$ROUTE_TABLE"
 		ip -6 route show table "$ROUTE_TABLE" | grep -q "local ::/0 dev lo" || \

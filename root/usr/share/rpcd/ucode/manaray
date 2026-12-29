@@ -135,8 +135,15 @@ function get_logs(lines) {
 	let n = int(lines || 150);
 	if (n < 10) n = 10;
 	if (n > 500) n = 500;
+	let generr = trim(run_cmd(`tail -n ${n} /var/etc/manaray/gen.err 2>/dev/null`));
+	let testlog = trim(run_cmd(`tail -n ${n} /var/etc/manaray/test.log 2>/dev/null`));
+	let last_error = '';
+	if (length(generr) > 0 && length(testlog) > 0)
+		last_error = "=== gen.err ===\n" + generr + "\n\n=== test.log ===\n" + testlog;
+	else
+		last_error = generr || testlog || '';
 	return {
-		last_error: run_cmd(`tail -n ${n} /var/etc/manaray/gen.err 2>/dev/null; tail -n ${n} /var/etc/manaray/test.log 2>/dev/null`),
+		last_error: last_error,
 		xray_log: run_cmd(`logread -e xray 2>/dev/null | tail -n ${n}`),
 		service_log: run_cmd(`logread -e manaray 2>/dev/null | tail -n ${n}`)
 	};
@@ -188,7 +195,7 @@ function update_geo(kind) {
 		return { ok: false, error: 'Invalid Geo data type' };
 	let uci = cursor();
 	let g = uci.get_all('manaray', 'global') || {};
-	let asset_dir = g.asset_dir || '/usr/share/v2ray';
+	let asset_dir = g.asset_dir || '/usr/share/xray';
 	let source = uci.get('manaray', 'rules', 'geo_source') || 'xray-rules-dat';
 	if (source != 'xray-rules-dat' && source != 'domain-list-community')
 		return { ok: false, error: 'Invalid Geo update source' };

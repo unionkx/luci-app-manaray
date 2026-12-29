@@ -20,6 +20,7 @@ return view.extend({
 		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
 		o.value('gfw', _('GFWList 模式'));
 		o.value('global', _('全局代理模式'));
+		o.value('all', _('全部代理模式'));
 		o.default = 'gfw';
 
 

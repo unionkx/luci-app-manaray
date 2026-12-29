@@ -150,7 +150,6 @@ return view.extend({
 
 		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'));
 		o.value('tproxy', _('透明代理（TPROXY，支持 TCP/UDP）'));
-		o.value('redirect', _('重定向（REDIRECT，主要用于 TCP）'));
 		o.depends('enable_transparent', '1');
 		o.default = 'tproxy';
 		o.rmempty = false;

@@ -17,7 +17,7 @@ function run_cmd(cmd) {
 
 let kind = ARGV[0] || '';
 let source = ARGV[1] || '';
-let asset_dir = ARGV[2] || '/usr/share/v2ray';
+let asset_dir = ARGV[2] || '/usr/share/xray';
 
 if (kind != 'geoip' && kind != 'geosite') {
 	print(sprintf('%J\n', { ok: false, error: 'Invalid Geo data type' }));
@@ -44,11 +44,11 @@ let target = asset_dir + '/' + filename;
 let tmp = target + '.tmp';
 let backup = target + '.bak';
 let dir_ok = run_cmd('mkdir -p ' + shell_quote(asset_dir));
-let dl = run_cmd('curl -fL --retry 2 --connect-timeout 10 --max-time 120 -o ' + shell_quote(tmp) + ' ' + shell_quote(url) + ' 2>&1');
+let dl = run_cmd('curl -fL --retry 2 --connect-timeout 10 --max-time 120 -o ' + shell_quote(tmp) + ' ' + shell_quote(url) + ' 2>/dev/null || uclient-fetch -q -O ' + shell_quote(tmp) + ' -T 120 ' + shell_quote(url) + ' 2>/dev/null; echo __RC__$?__');
 let st = stat(tmp);
 if (!st || st.size < 1024) {
 	run_cmd('rm -f ' + shell_quote(tmp));
-	print(sprintf('%J\n', { ok: false, error: 'Downloaded Geo data is missing or too small', detail: trim(dl) }));
+	print(sprintf('%J\n', { ok: false, error: 'Downloaded Geo data is missing or too small' }));
 	exit(1);
 }
 

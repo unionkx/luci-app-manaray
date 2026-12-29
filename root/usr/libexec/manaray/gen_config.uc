@@ -205,6 +205,7 @@ let enable_tproxy = (enable_transparent == null || enable_transparent == '')
 	? as_bool(g.enable_tproxy, true)
 	: as_bool(enable_transparent, true);
 let proxy_mode = g.proxy_mode || 'tproxy';
+if (proxy_mode != 'tproxy') proxy_mode = 'tproxy'; // REDIRECT not supported yet; keep TPROXY only
 let loglevel = g.loglevel || 'warning';
 let dns_foreign = trim(g.dns_foreign || '1.1.1.1');
 let dns_domestic = trim(g.dns_domestic || '223.5.5.5');
@@ -223,35 +224,29 @@ let inbounds = [
 ];
 
 if (enable_tproxy) {
-	let transparent_inbound = {
+	push(inbounds, {
 		tag: 'transparent-in',
 		port: tproxy_port,
 		protocol: 'dokodemo-door',
 		settings: {
-			network: 'tcp',
+			network: 'tcp,udp',
 			followRedirect: true
+		},
+		streamSettings: {
+			sockopt: {
+				tproxy: 'tproxy'
+			}
 		},
 		sniffing: {
 			enabled: true,
 			destOverride: [ 'http', 'tls', 'quic' ],
 			routeOnly: true
 		}
-	};
-	if (proxy_mode == 'tproxy') {
-		transparent_inbound.settings.network = 'tcp,udp';
-		transparent_inbound.streamSettings = {
-			sockopt: {
-				tproxy: 'tproxy'
-			}
-		};
-	}
-	push(inbounds, transparent_inbound);
+	});
 }
 
 let mode = r.mode || 'gfw';
-if (mode != 'gfw' && mode != 'bypass_cn' && mode != 'global') mode = 'gfw';
-let bypass_cn_ip = (mode == 'global') ? true : (mode == 'bypass_cn');
-let bypass_cn_domain = bypass_cn_ip;
+if (mode != 'gfw' && mode != 'bypass_cn' && mode != 'global' && mode != 'all') mode = 'gfw';
 
 let direct_domains = as_list(r.direct_domain);
 let direct_ips = as_list(r.direct_ip);
@@ -338,25 +333,19 @@ if (mode == 'gfw') {
 		outboundTag: 'proxy'
 	});
 } else if (mode == 'global') {
-	if (bypass_cn_domain) {
-		push(routing_rules, {
-			type: 'field',
-			domain: [ 'geosite:cn' ],
-			outboundTag: 'direct'
-		});
-	}
-	if (bypass_cn_ip) {
-		push(routing_rules, {
-			type: 'field',
-			ip: [ 'geoip:cn' ],
-			outboundTag: 'direct'
-		});
-	}
 	push(routing_rules, {
 		type: 'field',
 		network: 'tcp,udp',
 		outboundTag: 'proxy'
 	});
+} else {
+	// all: everything non-private goes through proxy
+	push(routing_rules, {
+		type: 'field',
+		network: 'tcp,udp',
+		outboundTag: 'proxy'
+	});
+}
 
 let dns_servers = [];
 if (mode == 'gfw') {
@@ -367,13 +356,8 @@ if (mode == 'gfw') {
 	push(dns_servers, { address: dns_domestic, port: 53, domains: [ 'geosite:cn' ], expectIPs: [ 'geoip:cn' ] });
 	push(dns_servers, dns_foreign);
 	push(dns_servers, dns_domestic);
-} else if (mode == 'global') {
-	if (bypass_cn_domain) {
-		push(dns_servers, { address: dns_domestic, port: 53, domains: [ 'geosite:cn' ], expectIPs: [ 'geoip:cn' ] });
-	}
-	push(dns_servers, dns_foreign);
-	if (bypass_cn_domain) push(dns_servers, dns_domestic);
 } else {
+	// global / all
 	push(dns_servers, dns_foreign);
 	push(dns_servers, dns_domestic);
 }
