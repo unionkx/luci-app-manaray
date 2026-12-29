@@ -77,20 +77,22 @@ jobs:
           SDK="${RUNNER_TEMP}/sdk"
           cd "$SDK"
           ./scripts/feeds update luci
-          ./scripts/feeds install -a -p luci
-          ./scripts/feeds install lua
-          ./scripts/feeds install liblua
+          ./scripts/feeds install luci-base
           rm -rf package/luci-app-manaray
           mkdir -p package/luci-app-manaray
           rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/" package/luci-app-manaray/
           sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${{ steps.ver.outputs.pkg_ver }}/" package/luci-app-manaray/Makefile
-          grep -q '^CONFIG_PACKAGE_lua=y$' .config || printf 'CONFIG_PACKAGE_lua=y\nCONFIG_PACKAGE_liblua=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_luci-base=y\n' >> .config
+          grep -q '^CONFIG_PACKAGE_luci-base=y$' .config || printf 'CONFIG_PACKAGE_luci-base=y\nCONFIG_PACKAGE_ucode=y\nCONFIG_PACKAGE_ucode-mod-fs=y\nCONFIG_PACKAGE_ucode-mod-uci=y\nCONFIG_PACKAGE_ucode-mod-ubus=y\nCONFIG_PACKAGE_ucode-mod-html=y\n' >> .config
 
       - name: Compile luci-app-manaray
         run: |
           set -euo pipefail
           SDK="${RUNNER_TEMP}/sdk"
           cd "$SDK"
+          printf '%s\n' \
+            '# CONFIG_PACKAGE_liblucihttp-lua is not set' \
+            'CONFIG_PACKAGE_liblucihttp-ucode=y' \
+            '# CONFIG_PACKAGE_luci-lua-runtime is not set' >> .config
           make defconfig
           make package/luci-app-manaray/compile V=s
           mkdir -p "${RUNNER_TEMP}/out"
