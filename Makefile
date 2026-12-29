@@ -8,8 +8,9 @@ PKG_RELEASE:=1
 
 LUCI_TITLE:=LuCI support for ManaRay (lightweight Xray TPROXY manager)
 LUCI_DESCRIPTION:=Lightweight LuCI JS + ucode interface for managing Xray with fw4/nftables TPROXY on OpenWrt 25.12.
-LUCI_DEPENDS:=+luci-base +ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus +kmod-nft-tproxy +kmod-nft-socket +ip-full +curl
-# Note: Xray binary is expected to be preinstalled (e.g. Xray-core v26.11.9). Do not force-bind package name to avoid overwriting custom builds.
+LUCI_DEPENDS:=+luci-base +ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus +ip-full +curl
+# Runtime requirements (install on target): kmod-nft-tproxy kmod-nft-socket (and preinstalled Xray binary, e.g. v26.11.9).
+# Kernel modules are intentionally not hard-required in package build deps to keep SDK APK builds lightweight.
 LUCI_PKGARCH:=all
 
 PKG_LICENSE:=MIT
