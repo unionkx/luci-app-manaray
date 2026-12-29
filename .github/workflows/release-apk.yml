@@ -77,7 +77,9 @@ jobs:
           SDK="${RUNNER_TEMP}/sdk"
           cd "$SDK"
           ./scripts/feeds update luci
-          ./scripts/feeds install luci-base
+          ./scripts/feeds update packages
+          ./scripts/feeds install -a -p luci
+          ./scripts/feeds install -a -p packages
           rm -rf package/luci-app-manaray
           mkdir -p package/luci-app-manaray
           rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/" package/luci-app-manaray/
@@ -94,7 +96,12 @@ jobs:
             'CONFIG_PACKAGE_liblucihttp-ucode=y' \
             '# CONFIG_PACKAGE_luci-lua-runtime is not set' >> .config
           make defconfig
-          make package/luci-app-manaray/compile V=s
+          make -j"$(nproc)" package/ucode/compile V=s
+          make -j"$(nproc)" package/ucode-mod-fs/compile V=s
+          make -j"$(nproc)" package/ucode-mod-uci/compile V=s
+          make -j"$(nproc)" package/ucode-mod-ubus/compile V=s
+          make -j"$(nproc)" package/ucode-mod-html/compile V=s
+          make -j"$(nproc)" package/luci-app-manaray/compile V=s
           mkdir -p "${RUNNER_TEMP}/out"
           find bin/packages -type f \( -name 'luci-app-manaray*.apk' -o -name 'luci-app-manaray*.ipk' \) -print -exec cp -v {} "${RUNNER_TEMP}/out/" \;
           ls -lh "${RUNNER_TEMP}/out/"
@@ -107,7 +114,7 @@ jobs:
           name: build-failure-logs
           path: |
             ${{ runner.temp }}/sdk/logs/**
-            ${{ runner.temp }}/sdk/build_dir/**/.*.log
+            ${{ runner.temp }}/sdk/build_dir/**
           if-no-files-found: warn
           retention-days: 7
 
