@@ -1,0 +1,107 @@
+name: Build & Release APK
+
+on:
+  push:
+    tags:
+      - '20[0-9][0-9].[0-9][0-9].[0-9][0-9]*'
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version / tag (default: today YYYY.MM.DD)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ -n "${{ inputs.version }}" ]; then
+              TAG="${{ inputs.version }}"
+            else
+              TAG="$(date +%Y.%m.%d)"
+            fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          PKG_VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "pkg_ver=${PKG_VER}" >> "$GITHUB_OUTPUT"
+          echo "Building version: ${PKG_VER} (tag: ${TAG})"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gawk unzip zstd curl ca-certificates git python3 \
+            rsync file gettext libncurses-dev zlib1g-dev libssl-dev libelf-dev \
+            xsltproc swig
+
+      - name: Download OpenWrt 25.12 SDK (x86/64)
+        run: |
+          set -euo pipefail
+          REL_VER="$(curl -fsSL https://downloads.openwrt.org/releases/ | grep -oE '25\.12\.[0-9]+' | sort -Vu | tail -n1)"
+          echo "Latest OpenWrt 25.12 release: ${REL_VER}"
+          BASE_URL="https://downloads.openwrt.org/releases/${REL_VER}/targets/x86/64/"
+          SDK_FILE="$(curl -fsSL "${BASE_URL}" | grep -oE 'openwrt-sdk-25\.12\.[0-9]+-x86-64_[^"]+\.tar\.zst' | head -n1)"
+          echo "Downloading: ${BASE_URL}${SDK_FILE}"
+          curl -fSL -o "${RUNNER_TEMP}/openwrt-sdk.tar.zst" "${BASE_URL}${SDK_FILE}"
+          mkdir -p "${RUNNER_TEMP}/sdk"
+          tar --use-compress-program=zstd -xf "${RUNNER_TEMP}/openwrt-sdk.tar.zst" -C "${RUNNER_TEMP}/sdk" --strip-components=1
+          rm -f "${RUNNER_TEMP}/openwrt-sdk.tar.zst"
+
+      - name: Prepare feeds and package
+        run: |
+          set -euo pipefail
+          SDK="${RUNNER_TEMP}/sdk"
+          cd "$SDK"
+          ./scripts/feeds update luci
+          ./scripts/feeds install luci-base
+          rm -rf package/luci-app-manaray
+          mkdir -p package/luci-app-manaray
+          rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/" package/luci-app-manaray/
+          sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${{ steps.ver.outputs.pkg_ver }}/" package/luci-app-manaray/Makefile
+
+      - name: Compile luci-app-manaray
+        run: |
+          set -euo pipefail
+          SDK="${RUNNER_TEMP}/sdk"
+          cd "$SDK"
+          make defconfig
+          make package/luci-app-manaray/compile V=s
+          mkdir -p "${RUNNER_TEMP}/out"
+          find bin/packages -type f \( -name 'luci-app-manaray*.apk' -o -name 'luci-app-manaray*.ipk' \) -print -exec cp -v {} "${RUNNER_TEMP}/out/" \;
+          ls -lh "${RUNNER_TEMP}/out/"
+          test -n "$(ls -A "${RUNNER_TEMP}/out/")"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.ver.outputs.tag }}"
+          PKG_VER="${{ steps.ver.outputs.pkg_ver }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${RUNNER_TEMP}/out/"* --clobber
+          else
+            gh release create "${TAG}" "${RUNNER_TEMP}/out/"* \
+              --title "luci-app-manaray ${TAG}" \
+              --notes "OpenWrt 25.12 architecture-independent (all) package built automatically via official OpenWrt 25.12 SDK.
+
+          Install on OpenWrt 25.12:
+          \`\`\`sh
+          apk add --allow-untrusted luci-app-manaray-*.apk
+          \`\`\`
+
+          Version: \`${PKG_VER}\`"
+          fi
