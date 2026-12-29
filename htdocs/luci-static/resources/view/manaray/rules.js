@@ -1,6 +1,11 @@
 'use strict';
 'require view';
 'require form';
+'require rpc';
+'require ui';
+
+var callUpdateGeoIP = rpc.declare({ object: 'luci.manaray', method: 'update_geoip', expect: {} });
+var callUpdateGeoSite = rpc.declare({ object: 'luci.manaray', method: 'update_geosite', expect: {} });
 
 return view.extend({
 	render: function() {
@@ -15,7 +20,6 @@ return view.extend({
 		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
 		o.value('gfw', _('GFWList 模式'));
 		o.value('global', _('全局代理模式'));
-		o.value('all', _('全部代理模式'));
 		o.default = 'gfw';
 
 
@@ -34,6 +38,31 @@ return view.extend({
 		o = s.option(form.DynamicList, 'block_domain', _('Blocked Domains (Blackhole)'),
 			_('Examples: geosite:category-ads-all'));
 
-		return m.render();
+		o = s.option(form.ListValue, 'geo_source', _('规则数据更新源'));
+		o.value('xray-rules-dat', 'Xray-rules-dat');
+		o.value('domain-list-community', 'domain-list-community');
+		o.default = 'xray-rules-dat';
+
+		o = s.option(form.Flag, 'geo_auto_update', _('每周自动更新规则数据'));
+		o.default = '0';
+		o.rmempty = false;
+
+		var actionBar = E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, _('规则数据更新')),
+			E('p', {}, _('GeoIP 和 GeoSite 可使用以下更新源：')),
+			E('div', { 'style': 'margin:6px 0' }, [
+				E('code', {}, 'https://github.com/XTLS/Xray-rules-dat/releases'),
+				E('br'),
+				E('code', {}, 'https://github.com/v2fly/domain-list-community/releases')
+			]),
+			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px' }, [
+				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() { callUpdateGeoIP().then(function(r) { ui.addNotification(null, E('p', {}, r && r.ok ? _('GeoIP 更新完成') : _('GeoIP 更新失败')), r && r.ok ? 'info' : 'error'); }); } }, _('更新 GeoIP')),
+				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() { callUpdateGeoSite().then(function(r) { ui.addNotification(null, E('p', {}, r && r.ok ? _('GeoSite 更新完成') : _('GeoSite 更新失败')), r && r.ok ? 'info' : 'error'); }); } }, _('更新 GeoSite'))
+			])
+		]);
+
+		return m.render().then(function(mapEl) {
+			return E('div', {}, [ actionBar, mapEl ]);
+		});
 	}
 });

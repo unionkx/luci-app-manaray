@@ -356,14 +356,6 @@ if (mode == 'gfw') {
 		network: 'tcp,udp',
 		outboundTag: 'proxy'
 	});
-} else {
-	// 'all': everything non-private goes through proxy
-	push(routing_rules, {
-		type: 'field',
-		network: 'tcp,udp',
-		outboundTag: 'proxy'
-	});
-}
 
 let dns_servers = [];
 if (mode == 'gfw') {
