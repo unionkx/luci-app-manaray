@@ -54,6 +54,7 @@ jobs:
           sh -n root/etc/uci-defaults/40_luci-manaray
           sh -n root/usr/libexec/manaray/tproxy.sh
           sh -n root/usr/libexec/manaray/fw4-hook.sh
+          sh -n root/usr/libexec/manaray/dep_check.sh
           python3 -m json.tool root/usr/share/luci/menu.d/luci-app-manaray.json >/dev/null
           python3 -m json.tool root/usr/share/rpcd/acl.d/luci-app-manaray.json >/dev/null
 

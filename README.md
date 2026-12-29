@@ -27,14 +27,16 @@
 
 - OpenWrt 25.12（`apk` / `fw4` / `nftables` / `procd`）
 - 已安装 Xray 二进制
-- 依赖：`luci-base ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus ip-full curl`
-- 透明代理内核模块：`kmod-nft-tproxy kmod-nft-socket`
+- 依赖：`luci-base ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus ip-full curl ca-bundle`
+- 透明代理内核模块：`kmod-nft-tproxy kmod-nft-socket`（内核/vermagic 相关，建议由固件/内核源匹配安装）
 - Geo 数据：`/usr/share/xray`（或 `/usr/share/v2ray`）下的 `geoip.dat`、`geosite.dat`
 
 ```sh
 apk update
-apk add luci-base ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus kmod-nft-tproxy kmod-nft-socket ip-full curl
+apk add luci-base ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus kmod-nft-tproxy kmod-nft-socket ip-full curl ca-bundle
 ```
+
+> 安装后 `uci-defaults` 会尝试检查/安装缺失依赖（`/usr/libexec/manaray/dep_check.sh install`）；内核模块若不匹配需手动处理。
 
 ## 安装
 

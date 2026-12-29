@@ -58,6 +58,7 @@ function get_status() {
 
 	let node_count = 0;
 	uci.foreach('manaray', 'node', () => { node_count++; });
+	let deps_missing = trim(run_cmd('/usr/libexec/manaray/dep_check.sh check 2>/dev/null | tr "\n" " "'));
 
 	return {
 		enabled: g.enabled || '0',
@@ -85,7 +86,8 @@ function get_status() {
 		tproxy_port: g.tproxy_port || '10809',
 		asset_dir: asset_dir,
 		nodes_count: node_count,
-		node_count: node_count
+		node_count: node_count,
+		deps_missing: deps_missing
 	};
 }
 

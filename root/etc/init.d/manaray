@@ -63,6 +63,7 @@ remove_geo_cron() {
 	[ -f /etc/crontabs/root ] || return 0
 	grep -v "$CRON_TAG" /etc/crontabs/root > /tmp/manaray.cron.tmp 2>/dev/null || true
 	mv /tmp/manaray.cron.tmp /etc/crontabs/root
+	chmod 600 /etc/crontabs/root 2>/dev/null || true
 	/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || true
 }
 
@@ -73,9 +74,25 @@ setup_geo_cron() {
 	config_get asset_dir global asset_dir "/usr/share/xray"
 	remove_geo_cron
 	[ "$geo_auto_update" = "1" ] || return 0
+	case "$geo_source" in
+		xray-rules-dat|domain-list-community) ;;
+		*) log_err "invalid geo_source for auto update: $geo_source"; return 0 ;;
+	esac
+	case "$asset_dir" in
+		/*) ;;
+		*) log_err "invalid asset_dir for auto update: $asset_dir"; return 0 ;;
+	esac
+	case "$asset_dir" in *"'"*|*"$(printf '\n')"*|*"$(printf '\r')"*) log_err "invalid asset_dir for auto update"; return 0 ;; esac
 	mkdir -p /etc/crontabs
-	local cmd="0 4 * * 0 /usr/bin/ucode $GEO_UPDATE_SCRIPT geoip '$geo_source' '$asset_dir' >/tmp/manaray-geoip.log 2>&1; /usr/bin/ucode $GEO_UPDATE_SCRIPT geosite '$geo_source' '$asset_dir' >/tmp/manaray-geosite.log 2>&1 $CRON_TAG"
+	local cmd=""
+	if [ "$geo_source" = "domain-list-community" ]; then
+		# domain-list-community provides GeoSite only; keep GeoIP source as xray-rules-dat.
+		cmd="0 4 * * 0 /usr/bin/ucode $GEO_UPDATE_SCRIPT geoip 'xray-rules-dat' '$asset_dir' >/tmp/manaray-geoip.log 2>&1; /usr/bin/ucode $GEO_UPDATE_SCRIPT geosite '$geo_source' '$asset_dir' >/tmp/manaray-geosite.log 2>&1 $CRON_TAG"
+	else
+		cmd="0 4 * * 0 /usr/bin/ucode $GEO_UPDATE_SCRIPT geoip '$geo_source' '$asset_dir' >/tmp/manaray-geoip.log 2>&1; /usr/bin/ucode $GEO_UPDATE_SCRIPT geosite '$geo_source' '$asset_dir' >/tmp/manaray-geosite.log 2>&1 $CRON_TAG"
+	fi
 	echo "$cmd" >> /etc/crontabs/root
+	chmod 600 /etc/crontabs/root 2>/dev/null || true
 	/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || true
 }
 
@@ -105,6 +122,13 @@ start_service() {
 		remove_geo_cron
 		rm -f "$CONF_FILE"
 		return 0
+	fi
+
+	# Dependency check (warn only; install is attempted by uci-defaults on first install).
+	if [ -x /usr/libexec/manaray/dep_check.sh ]; then
+		local missing
+		missing="$(/usr/libexec/manaray/dep_check.sh check 2>/dev/null | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+		[ -n "$missing" ] && log_err "missing dependencies: $missing (run: /usr/libexec/manaray/dep_check.sh install)"
 	fi
 
 	setup_geo_cron
