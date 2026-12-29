@@ -76,8 +76,9 @@ jobs:
           set -euo pipefail
           SDK="${RUNNER_TEMP}/sdk"
           cd "$SDK"
-          ./scripts/feeds update luci
-          ./scripts/feeds install -p luci luci-base
+          ./scripts/feeds update luci packages
+          ./scripts/feeds install -a -p luci
+          ./scripts/feeds install -a -p packages
           rm -rf package/luci-app-manaray
           mkdir -p package/luci-app-manaray
           rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/" package/luci-app-manaray/
