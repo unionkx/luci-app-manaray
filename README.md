@@ -26,7 +26,8 @@
 | 模式 | 行为 |
 |---|---|
 | `gfw` | 私有地址直连；`geosite:gfw` 走代理；其他流量直连 |
-| `global` | 全局代理；可选绕过 `geosite:cn` 和 `geoip:cn` |
+| `bypass_cn` | 私有地址直连；`geosite:cn` / `geoip:cn` 直连；其他流量走代理 |
+| `global` | 私有地址直连；其余流量全部走代理 |
 | `all` | 除私有地址外全部走代理 |
 
 ## 环境要求
@@ -290,6 +291,7 @@ luci-app-manaray/
         ├── libexec/manaray/
         │   ├── gen_config.uc
         │   ├── sub_update.uc
+        │   ├── geo_update.uc
         │   ├── tproxy.sh
         │   └── fw4-hook.sh
         └── share/

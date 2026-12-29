@@ -106,12 +106,19 @@ return view.extend({
 				E('button', {
 					'class': 'cbi-button cbi-button-action',
 					'click': function() {
-						callServiceAction('restart').then(function(res) {
+						ui.showModal(_('Restarting'), [ E('p', { 'class': 'spinning' }, _('Restarting ManaRay service...')) ]);
+						callServiceAction('restart').then(function() {
+							return new Promise(function(resolve) { setTimeout(resolve, 1500); }).then(callStatus);
+						}).then(function(st) {
+							ui.hideModal();
 							var el = document.getElementById('manaray-status-box');
-							if (el && res && res.status) {
-								el.replaceChild(renderStatusContent(res.status), el.children[1]);
+							if (el && st) {
+								el.replaceChild(renderStatusContent(st), el.children[1]);
 							}
 							ui.addNotification(null, E('p', {}, _('ManaRay restarted.')), 'info');
+						}).catch(function(e) {
+							ui.hideModal();
+							ui.addNotification(null, E('p', {}, _('Restart failed: ') + e.message), 'error');
 						});
 					}
 				}, _('Restart Service'))
@@ -153,11 +160,7 @@ return view.extend({
 		o.depends('enable_transparent', '1');
 		o.default = 'tproxy';
 		o.rmempty = false;
-
-		o = s.option(form.ListValue, 'geo_source', _('规则数据更新源'));
-		o.value('xray-rules-dat', 'Xray-rules-dat');
-		o.value('domain-list-community', 'domain-list-community');
-		o.default = 'xray-rules-dat';
+		o.description = _('当前版本仅支持 TPROXY（fw4/nftables）。');
 
 
 		o = s.option(form.Flag, 'ipv6_proxy', _('Enable IPv6 Transparent Proxy'));

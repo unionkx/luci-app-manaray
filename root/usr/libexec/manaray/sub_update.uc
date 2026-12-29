@@ -167,7 +167,10 @@ function parse_trojan(line) {
 		tls_sni: trim(q.sni || q.peer || q.host || ''),
 		tls_fp: trim(q.fp || ''),
 		tls_alpn: trim(q.alpn || ''),
-		tls_insecure: (q.allowinsecure == '1' || q.insecure == '1') ? '1' : '0'
+		tls_insecure: (q.allowinsecure == '1' || q.insecure == '1') ? '1' : '0',
+		reality_pbk: trim(q.pbk || ''),
+		reality_sid: trim(q.sid || ''),
+		reality_spx: trim(q.spx || '')
 	};
 }
 
