@@ -200,7 +200,10 @@ if (!node) {
 let socks_port = as_int(g.socks_port, 10808);
 let tproxy_port = as_int(g.tproxy_port, 10809);
 let outbound_mark = as_int(g.outbound_mark, 255);
-let enable_tproxy = as_bool(g.enable_tproxy, true);
+let enable_transparent = g.enable_transparent;
+let enable_tproxy = (enable_transparent == null || enable_transparent == '')
+	? as_bool(g.enable_tproxy, true)
+	: as_bool(enable_transparent, true);
 let loglevel = g.loglevel || 'warning';
 let dns_foreign = trim(g.dns_foreign || '1.1.1.1');
 let dns_domestic = trim(g.dns_domestic || '223.5.5.5');
@@ -241,9 +244,8 @@ if (enable_tproxy) {
 }
 
 let mode = r.mode || 'gfw';
-let bypass_cn_ip = as_bool(r.bypass_cn_ip, true);
-let bypass_cn_domain = as_bool(r.bypass_cn_domain, true);
-let domain_strategy = r.domain_strategy || 'IPIfNonMatch';
+let bypass_cn_ip = (mode == 'global') ? true : (mode == 'bypass_cn');
+let bypass_cn_domain = bypass_cn_ip;
 
 let direct_domains = as_list(r.direct_domain);
 let direct_ips = as_list(r.direct_ip);
@@ -313,6 +315,22 @@ if (mode == 'gfw') {
 		network: 'tcp,udp',
 		outboundTag: 'direct'
 	});
+} else if (mode == 'bypass_cn') {
+	push(routing_rules, {
+		type: 'field',
+		domain: [ 'geosite:cn' ],
+		outboundTag: 'direct'
+	});
+	push(routing_rules, {
+		type: 'field',
+		ip: [ 'geoip:cn' ],
+		outboundTag: 'direct'
+	});
+	push(routing_rules, {
+		type: 'field',
+		network: 'tcp,udp',
+		outboundTag: 'proxy'
+	});
 } else if (mode == 'global') {
 	if (bypass_cn_domain) {
 		push(routing_rules, {
@@ -342,25 +360,32 @@ if (mode == 'gfw') {
 	});
 }
 
+let dns_servers = [];
+if (mode == 'gfw') {
+	push(dns_servers, { address: dns_foreign, port: 53, domains: [ 'geosite:gfw' ] });
+	push(dns_servers, { address: dns_domestic, port: 53, domains: [ 'geosite:cn' ], expectIPs: [ 'geoip:cn' ] });
+	push(dns_servers, dns_domestic);
+} else if (mode == 'bypass_cn') {
+	push(dns_servers, { address: dns_domestic, port: 53, domains: [ 'geosite:cn' ], expectIPs: [ 'geoip:cn' ] });
+	push(dns_servers, dns_foreign);
+	push(dns_servers, dns_domestic);
+} else if (mode == 'global') {
+	if (bypass_cn_domain) {
+		push(dns_servers, { address: dns_domestic, port: 53, domains: [ 'geosite:cn' ], expectIPs: [ 'geoip:cn' ] });
+	}
+	push(dns_servers, dns_foreign);
+	if (bypass_cn_domain) push(dns_servers, dns_domestic);
+} else {
+	push(dns_servers, dns_foreign);
+	push(dns_servers, dns_domestic);
+}
+
 let config = {
 	log: {
 		loglevel: loglevel
 	},
 	dns: {
-		servers: [
-			{
-				address: dns_foreign,
-				port: 53,
-				domains: [ 'geosite:gfw' ]
-			},
-			{
-				address: dns_domestic,
-				port: 53,
-				domains: [ 'geosite:cn' ],
-				expectIPs: [ 'geoip:cn' ]
-			},
-			dns_domestic
-		]
+		servers: dns_servers
 	},
 	inbounds: inbounds,
 	outbounds: [
@@ -380,7 +405,7 @@ let config = {
 		}
 	],
 	routing: {
-		domainStrategy: domain_strategy,
+		domainStrategy: 'IPIfNonMatch',
 		rules: routing_rules
 	}
 };

@@ -19,7 +19,10 @@
 					"update_sub",
 					"update_subscribe",
 					"set_current_node",
-					"clear_sub_nodes"
+					"clear_sub_nodes",
+					"update_geoip",
+					"update_geosite",
+					"check_geo_update"
 				]
 			},
 			"uci": [ "manaray" ]

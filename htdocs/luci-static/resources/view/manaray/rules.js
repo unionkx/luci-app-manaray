@@ -12,24 +12,12 @@ return view.extend({
 
 		var o;
 		o = s.option(form.ListValue, 'mode', _('Routing Mode'));
-		o.value('gfw', _('GFWList (geosite:gfw -> proxy, others direct)'));
-		o.value('global', _('Global Proxy (optional CN bypass)'));
-		o.value('all', _('All Proxy (only private IPs direct)'));
+		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
+		o.value('gfw', _('GFWList 模式'));
+		o.value('global', _('全局代理模式'));
+		o.value('all', _('全部代理模式'));
 		o.default = 'gfw';
 
-		o = s.option(form.Flag, 'bypass_cn_domain', _('Bypass CN Domains (geosite:cn)'));
-		o.depends('mode', 'global');
-		o.default = '1';
-
-		o = s.option(form.Flag, 'bypass_cn_ip', _('Bypass CN IPs (geoip:cn)'));
-		o.depends('mode', 'global');
-		o.default = '1';
-
-		o = s.option(form.ListValue, 'domain_strategy', _('Domain Strategy'));
-		o.value('IPIfNonMatch', 'IPIfNonMatch');
-		o.value('AsIs', 'AsIs');
-		o.value('IPOnDemand', 'IPOnDemand');
-		o.default = 'IPIfNonMatch';
 
 		o = s.option(form.DynamicList, 'direct_domain', _('Custom Direct Domains'),
 			_('Examples: domain:example.cn, geosite:apple, full:www.example.com'));

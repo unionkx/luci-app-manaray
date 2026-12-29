@@ -40,7 +40,8 @@ function renderStatusContent(st) {
 			E('td', { 'class': 'td left' }, [
 				badge(st.running, _('Running') + (st.pid ? ' (PID ' + st.pid + ')' : ''), _('Stopped')),
 				'  ',
-				E('span', { 'style': 'color:#666;font-size:12px;' }, st.xray_version || '')
+				E('span', { 'style': 'color:#666;font-size:12px;' }, st.xray_version || ''),
+				st.xray_bin ? E('div', { 'style': 'color:#888;font-size:11px;margin-top:2px;' }, _('Binary') + ': ' + st.xray_bin) : ''
 			])
 		]),
 		E('tr', { 'class': 'tr' }, [
@@ -49,8 +50,7 @@ function renderStatusContent(st) {
 				badge(st.tproxy_active, _('Active'), _('Inactive')),
 				'  ',
 				E('span', { 'style': 'color:#666;font-size:12px;' },
-					'IPv4 route: ' + (st.route_v4_active ? 'OK' : 'OFF') +
-					' | IPv6 route: ' + (st.route_v6_active ? 'OK' : 'OFF'))
+					_(st.tproxy_active ? 'IPv4 / IPv6 运行正常' : '当前未运行'))
 			])
 		]),
 		E('tr', { 'class': 'tr' }, [
@@ -128,7 +128,7 @@ return view.extend({
 		}, 5);
 
 		var m = new form.Map('manaray', _('ManaRay'),
-			_('Lightweight Xray manager with fw4/nftables TPROXY transparent proxy for OpenWrt 25.12.'));
+			_('用于 OpenWrt 25.12 的轻量 Xray 管理插件，支持透明代理和分流规则。'));
 
 		var s = m.section(form.NamedSection, 'global', 'global', _('Basic Settings'));
 		s.anonymous = true;
@@ -144,18 +144,30 @@ return view.extend({
 			o.value(n['.name'], '[' + (n.protocol || 'vmess').toUpperCase() + '] ' + label);
 		});
 
-		o = s.option(form.Flag, 'enable_tproxy', _('Enable TPROXY Transparent Proxy'),
-			_('Uses fw4/nftables (inet manaray_tproxy) and policy routing. Keep Flow Offloading disabled for best compatibility.'));
-		o.default = '1';
+		o = s.option(form.Flag, 'enable_transparent', _('启用透明代理'),
+			_('使用 fw4/nftables 接管局域网流量。请关闭软/硬件 Flow Offloading 以避免绕过代理规则。'));
 		o.rmempty = false;
 
+		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'));
+		o.value('tproxy', _('透明代理（TPROXY，支持 TCP/UDP）'));
+		o.value('redirect', _('重定向（REDIRECT，主要用于 TCP）'));
+		o.depends('enable_transparent', '1');
+		o.default = 'tproxy';
+		o.rmempty = false;
+
+		o = s.option(form.ListValue, 'geo_source', _('规则数据更新源'));
+		o.value('xray-rules-dat', 'Xray-rules-dat');
+		o.value('domain-list-community', 'domain-list-community');
+		o.default = 'xray-rules-dat';
+
+
 		o = s.option(form.Flag, 'ipv6_proxy', _('Enable IPv6 Transparent Proxy'));
-		o.depends('enable_tproxy', '1');
+		o.depends('enable_transparent', '1');
 		o.default = '1';
 		o.rmempty = false;
 
 		o = s.option(form.Value, 'lan_ifname', _('LAN Interface'));
-		o.depends('enable_tproxy', '1');
+		o.depends('enable_transparent', '1');
 		o.default = 'br-lan';
 		o.placeholder = 'br-lan';
 
@@ -164,7 +176,7 @@ return view.extend({
 		o.default = '10808';
 
 		o = s.option(form.Value, 'tproxy_port', _('TPROXY Listen Port'));
-		o.depends('enable_tproxy', '1');
+		o.depends('enable_transparent', '1');
 		o.datatype = 'port';
 		o.default = '10809';
 
@@ -178,6 +190,11 @@ return view.extend({
 
 		o = s.option(form.Value, 'dns_domestic', _('Domestic DNS (CN)'));
 		o.default = '223.5.5.5';
+
+		o = s.option(form.Value, 'xray_bin', _('Xray Binary Path'));
+		o.default = '/usr/bin/xray';
+		o.placeholder = '/usr/bin/xray';
+		o.description = _('Path to Xray executable. Auto-fallback: /usr/bin/xray, /usr/local/bin/xray.');
 
 		o = s.option(form.Value, 'asset_dir', _('Geo Data Directory'));
 		o.default = '/usr/share/xray';
