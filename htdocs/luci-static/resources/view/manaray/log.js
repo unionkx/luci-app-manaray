@@ -74,6 +74,26 @@ return view.extend({
 				diagContainer,
 				E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' }, [
 					E('button', { 'class': 'cbi-button cbi-button-action', 'click': refreshAll }, _('刷新日志')),
+					E('button', { 'class': 'cbi-button cbi-button-action', 'click': function() {
+						var text = (activeTab === 'xray_log' ? xrayPre.textContent : (activeTab === 'last_error' ? errPre.textContent : svcPre.textContent)) || '';
+						if (navigator.clipboard && navigator.clipboard.writeText) {
+							navigator.clipboard.writeText(text).then(function() {
+								ui.addNotification(null, E('p', {}, _('日志已复制')), 'info');
+							}).catch(function() {
+								ui.addNotification(null, E('p', {}, _('复制失败，请手动复制')), 'warning');
+							});
+						} else {
+							var ta = document.createElement('textarea');
+							ta.value = text;
+							ta.style.position = 'fixed';
+							ta.style.left = '-9999px';
+							document.body.appendChild(ta);
+							ta.select();
+							try { document.execCommand('copy'); ui.addNotification(null, E('p', {}, _('日志已复制')), 'info'); }
+							catch (e) { ui.addNotification(null, E('p', {}, _('复制失败，请手动复制')), 'warning'); }
+							document.body.removeChild(ta);
+						}
+					} }, _('复制日志')),
 					E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() {
 						ui.showModal(_('Testing Proxy'), [E('p', { 'class': 'spinning' }, _('Testing SOCKS5 connectivity...'))]);
 						callTestProxy().then(function(res) {
@@ -81,7 +101,7 @@ return view.extend({
 							if (res && res.ok) ui.addNotification(null, E('p', {}, _('Proxy test passed (HTTP %s, %d ms).').format(res.http_code, res.latency_ms)), 'info');
 							else ui.addNotification(null, E('p', {}, _('Proxy test failed (HTTP %s).').format(res ? res.http_code : '000')), 'warning');
 						}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('Test error: ') + e.message), 'error'); });
-					} }, _('测试 SOCKS5')),
+					} }, _('测试连通性')),
 					E('button', { 'class': 'cbi-button cbi-button-action', 'click': function() {
 						ui.showModal(_('Restarting'), [E('p', { 'class': 'spinning' }, _('Restarting ManaRay service...'))]);
 						callServiceAction('restart').then(function() {

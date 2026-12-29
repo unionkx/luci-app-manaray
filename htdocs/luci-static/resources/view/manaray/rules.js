@@ -3,11 +3,17 @@
 'require form';
 'require rpc';
 'require ui';
+'require uci';
 
 var callUpdateGeoIP = rpc.declare({ object: 'luci.manaray', method: 'update_geoip', expect: {} });
 var callUpdateGeoSite = rpc.declare({ object: 'luci.manaray', method: 'update_geosite', expect: {} });
+var callCheckGeo = rpc.declare({ object: 'luci.manaray', method: 'check_geo_update', expect: {} });
 
 return view.extend({
+	load: function() {
+		return uci.load('manaray');
+	},
+
 	render: function() {
 		var m = new form.Map('manaray', _('分流规则'),
 			_('配置 Xray 分流模式与自定义域名/IP 规则。私有地址始终直连。'));
@@ -38,24 +44,37 @@ return view.extend({
 		o = s2.option(form.DynamicList, 'block_domain', _('Blocked Domains (Blackhole)'),
 			_('Examples: geosite:category-ads-all'));
 
-		o = s2.option(form.ListValue, 'geo_source', _('规则数据更新源'));
+		o = s2.option(form.DummyValue, '_geoip_path', _('GeoIP 路径'));
+		o.cfgvalue = function() {
+			var dir = uci.get('manaray', 'global', 'asset_dir') || '/usr/share/xray';
+			return dir.replace(/\/+$/, '') + '/geoip.dat';
+		};
+
+		o = s2.option(form.DummyValue, '_geosite_path', _('GeoSite 路径'));
+		o.cfgvalue = function() {
+			var dir = uci.get('manaray', 'global', 'asset_dir') || '/usr/share/xray';
+			return dir.replace(/\/+$/, '') + '/geosite.dat';
+		};
+
+		o = s2.option(form.ListValue, 'geo_source', _('更新源'));
 		o.value('xray-rules-dat', 'Xray-rules-dat');
 		o.value('domain-list-community', 'domain-list-community');
 		o.default = 'xray-rules-dat';
 
-		o = s2.option(form.Flag, 'geo_auto_update', _('每周自动更新规则数据'));
+		o = s2.option(form.Flag, 'geo_auto_update', _('每周自动更新一次'));
 		o.default = '0';
 		o.rmempty = false;
 
 		var actionBar = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('规则数据更新')),
+			E('h3', {}, _('GeoIP / GeoSite 规则数据更新')),
+			E('p', { 'style': 'color:#666' }, _('更新规则数据后无需改节点配置；失败时保留旧文件。')),
 			E('p', {}, _('GeoIP 和 GeoSite 可使用以下更新源：')),
 			E('div', { 'style': 'margin:6px 0' }, [
 				E('code', {}, 'https://github.com/XTLS/Xray-rules-dat/releases'),
 				E('br'),
 				E('code', {}, 'https://github.com/v2fly/domain-list-community/releases')
 			]),
-			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px' }, [
+			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' }, [
 				E('button', {
 					'class': 'cbi-button cbi-button-apply',
 					'click': function() {
@@ -87,7 +106,21 @@ return view.extend({
 							ui.addNotification(null, E('p', {}, _('GeoSite 更新失败: ') + e.message), 'error');
 						});
 					}
-				}, _('更新 GeoSite'))
+				}, _('更新 GeoSite')),
+				E('button', {
+					'class': 'cbi-button cbi-button-action',
+					'click': function() {
+						ui.showModal(_('Checking Geo Update Source'), [E('p', { 'class': 'spinning' }, _('Checking update source...'))]);
+						callCheckGeo().then(function(r) {
+							ui.hideModal();
+							var src = (r && r.source) || 'xray-rules-dat';
+							var url = (src === 'domain-list-community')
+								? 'https://github.com/v2fly/domain-list-community/releases'
+								: 'https://github.com/XTLS/Xray-rules-dat/releases';
+							ui.addNotification(null, E('p', {}, _('当前更新源: %s。发布页: ').format(src) + url), 'info');
+						}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('检查失败: ') + e.message), 'error'); });
+					}
+				}, _('检查更新'))
 			])
 		]);
 
