@@ -77,7 +77,7 @@ jobs:
           SDK="${RUNNER_TEMP}/sdk"
           cd "$SDK"
           ./scripts/feeds update luci
-          ./scripts/feeds install luci-base
+          # Only need luci.mk; avoid installing luci-base deps that would be rebuilt from source.
           rm -rf package/luci-app-manaray
           mkdir -p package/luci-app-manaray
           rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/" package/luci-app-manaray/
