@@ -246,7 +246,7 @@ if (enable_tproxy) {
 }
 
 let mode = r.mode || 'gfw';
-if (mode != 'gfw' && mode != 'bypass_cn' && mode != 'global' && mode != 'all') mode = 'gfw';
+if (mode != 'gfw' && mode != 'bypass_cn' && mode != 'global') mode = 'gfw';
 
 let direct_domains = as_list(r.direct_domain);
 let direct_ips = as_list(r.direct_ip);
@@ -333,13 +333,6 @@ if (mode == 'gfw') {
 		outboundTag: 'proxy'
 	});
 } else if (mode == 'global') {
-	push(routing_rules, {
-		type: 'field',
-		network: 'tcp,udp',
-		outboundTag: 'proxy'
-	});
-} else {
-	// all: everything non-private goes through proxy
 	push(routing_rules, {
 		type: 'field',
 		network: 'tcp,udp',
