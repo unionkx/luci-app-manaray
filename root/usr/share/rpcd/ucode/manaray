@@ -1,0 +1,173 @@
+'use strict';
+
+import { popen, stat } from 'fs';
+import { cursor } from 'uci';
+
+function run_cmd(cmd) {
+	let fp = popen(cmd, 'r');
+	if (!fp) return '';
+	let out = fp.read('all') || '';
+	fp.close();
+	return out;
+}
+
+function shell_quote(s) {
+	return "'" + replace('' + s, /'/g, "'\\''") + "'";
+}
+
+function get_status() {
+	let uci = cursor();
+	let g = uci.get_all('manaray', 'global') || {};
+	let cur_id = g.current_node || '';
+	let cur_node = (length(cur_id) > 0) ? uci.get_all('manaray', cur_id) : null;
+
+	let xray_pid = trim(run_cmd('pidof xray 2>/dev/null'));
+	let running = length(xray_pid) > 0;
+	let ver_line = trim(run_cmd('/usr/bin/xray version 2>/dev/null | head -n 1'));
+	let tproxy_active = trim(run_cmd('nft list table inet manaray_tproxy >/dev/null 2>&1 && echo 1 || echo 0')) == '1';
+	let route_v4 = trim(run_cmd('ip rule show 2>/dev/null | grep -q "lookup ' + (g.route_table || '100') + '" && echo 1 || echo 0')) == '1';
+	let route_v6 = trim(run_cmd('ip -6 rule show 2>/dev/null | grep -q "lookup ' + (g.route_table || '100') + '" && echo 1 || echo 0')) == '1';
+	let asset_dir = g.asset_dir || '/usr/share/xray';
+	let has_geosite = (stat(asset_dir + '/geosite.dat') != null);
+	let has_geoip = (stat(asset_dir + '/geoip.dat') != null);
+
+	let node_count = 0;
+	uci.foreach('manaray', 'node', () => { node_count++; });
+
+	return {
+		enabled: (g.enabled == '1'),
+		running: running,
+		pid: xray_pid,
+		xray_version: ver_line || 'not installed',
+		enable_tproxy: (g.enable_tproxy != '0'),
+		tproxy_active: tproxy_active,
+		route_v4_active: route_v4,
+		route_v6_active: route_v6,
+		socks_port: int(g.socks_port || 10808),
+		tproxy_port: int(g.tproxy_port || 10809),
+		has_geosite: has_geosite,
+		has_geoip: has_geoip,
+		node_count: node_count,
+		current_node_id: cur_id,
+		current_node_name: cur_node ? (cur_node.name || `${cur_node.address}:${cur_node.port}`) : ''
+	};
+}
+
+const methods = {
+	status: {
+		call: function() {
+			return get_status();
+		}
+	},
+
+	logs: {
+		args: { lines: 120 },
+		call: function(req) {
+			let n = int(req.args?.lines || 120);
+			if (n < 10) n = 10;
+			if (n > 500) n = 500;
+			let log = run_cmd(`logread -e xray 2>/dev/null | tail -n ${n}`);
+			let mlog = run_cmd(`logread -e manaray 2>/dev/null | tail -n ${n}`);
+			let test_err = run_cmd('cat /var/etc/manaray/gen.err /var/etc/manaray/test.log 2>/dev/null | tail -n 30');
+			return {
+				xray_log: log,
+				service_log: mlog,
+				last_error: trim(test_err)
+			};
+		}
+	},
+
+	test_proxy: {
+		call: function() {
+			let uci = cursor();
+			let port = int(uci.get('manaray', 'global', 'socks_port') || 10808);
+			let start_ms = int(trim(run_cmd('date +%s%3N 2>/dev/null || echo 0')));
+			let code = trim(run_cmd(`curl -s -o /dev/null -w "%{http_code}" --max-time 8 -x socks5h://127.0.0.1:${port} https://www.google.com/generate_204 2>/dev/null`));
+			let end_ms = int(trim(run_cmd('date +%s%3N 2>/dev/null || echo 0')));
+			let ok = (code == '204' || code == '200' || code == '301' || code == '302');
+			return {
+				ok: ok,
+				http_code: code || '000',
+				latency_ms: (start_ms > 0 && end_ms >= start_ms) ? (end_ms - start_ms) : -1
+			};
+		}
+	},
+
+	service_action: {
+		args: { action: 'restart' },
+		call: function(req) {
+			let action = req.args?.action || 'restart';
+			if (action != 'start' && action != 'stop' && action != 'restart' && action != 'enable' && action != 'disable') {
+				return { ok: false, error: 'Invalid action' };
+			}
+			if (action == 'enable') {
+				let uci = cursor();
+				uci.set('manaray', 'global', 'enabled', '1');
+				uci.commit('manaray');
+				run_cmd('/etc/init.d/manaray enable >/dev/null 2>&1');
+				run_cmd('/etc/init.d/manaray restart >/dev/null 2>&1');
+			} else if (action == 'disable') {
+				let uci = cursor();
+				uci.set('manaray', 'global', 'enabled', '0');
+				uci.commit('manaray');
+				run_cmd('/etc/init.d/manaray stop >/dev/null 2>&1');
+			} else {
+				run_cmd(`/etc/init.d/manaray ${action} >/dev/null 2>&1`);
+			}
+			return { ok: true, status: get_status() };
+		}
+	},
+
+	set_current_node: {
+		args: { node_id: '' },
+		call: function(req) {
+			let id = trim(req.args?.node_id || '');
+			if (length(id) == 0) return { ok: false, error: 'Missing node_id' };
+			let uci = cursor();
+			if (!uci.get_all('manaray', id)) return { ok: false, error: 'Node not found' };
+			uci.set('manaray', 'global', 'current_node', id);
+			uci.commit('manaray');
+			if (uci.get('manaray', 'global', 'enabled') == '1') {
+				run_cmd('/etc/init.d/manaray restart >/dev/null 2>&1');
+			}
+			return { ok: true, current_node_id: id };
+		}
+	},
+
+	update_sub: {
+		args: { sub_id: '' },
+		call: function(req) {
+			let sid = trim(req.args?.sub_id || '');
+			let cmd = '/usr/bin/ucode /usr/libexec/manaray/sub_update.uc';
+			if (length(sid) > 0) cmd += ' ' + shell_quote(sid);
+			let out = run_cmd(cmd + ' 2>&1');
+			try {
+				return json(out);
+			} catch (e) {
+				return { ok: false, error: trim(out) || 'Subscription update failed' };
+			}
+		}
+	},
+
+	clear_sub_nodes: {
+		args: { sub_id: '' },
+		call: function(req) {
+			let sid = trim(req.args?.sub_id || '');
+			let uci = cursor();
+			let rm = [];
+			uci.foreach('manaray', 'node', (sec) => {
+				if (length(sid) > 0 ? (sec.sub_id == sid) : (sec.sub_id && length(sec.sub_id) > 0)) {
+					push(rm, sec['.name']);
+				}
+			});
+			for (let id in rm) uci.delete('manaray', id);
+			if (length(sid) > 0) {
+				uci.set('manaray', sid, 'node_count', '0');
+			}
+			uci.commit('manaray');
+			return { ok: true, removed: length(rm) };
+		}
+	}
+};
+
+return { 'luci.manaray': methods };

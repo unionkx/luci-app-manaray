@@ -1,0 +1,53 @@
+{
+	"admin/services/manaray": {
+		"title": "ManaRay",
+		"order": 60,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-manaray" ],
+			"uci": { "manaray": true }
+		}
+	},
+	"admin/services/manaray/overview": {
+		"title": "Overview",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "manaray/overview"
+		}
+	},
+	"admin/services/manaray/nodes": {
+		"title": "Nodes",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "manaray/nodes"
+		}
+	},
+	"admin/services/manaray/subscribe": {
+		"title": "Subscriptions",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "manaray/subscribe"
+		}
+	},
+	"admin/services/manaray/rules": {
+		"title": "Routing Rules",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "manaray/rules"
+		}
+	},
+	"admin/services/manaray/log": {
+		"title": "Status & Logs",
+		"order": 50,
+		"action": {
+			"type": "view",
+			"path": "manaray/log"
+		}
+	}
+}

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=luci-app-manaray
+PKG_VERSION:=0.1.0
+PKG_RELEASE:=1
+
+LUCI_TITLE:=LuCI support for ManaRay (lightweight Xray TPROXY manager)
+LUCI_DESCRIPTION:=Lightweight LuCI JS + ucode interface for managing Xray with fw4/nftables TPROXY on OpenWrt 25.12.
+LUCI_DEPENDS:=+luci-base +ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus +xray-core +kmod-nft-tproxy +kmod-nft-socket +ip-full +curl
+LUCI_PKGARCH:=all
+
+PKG_LICENSE:=MIT
+
+include $(TOPDIR)/feeds/luci/luci.mk
+
+# call BuildPackage - OpenWrt buildroot signature

@@ -1,0 +1,26 @@
+{
+	"luci-app-manaray": {
+		"description": "Grant UCI and ubus access for luci-app-manaray",
+		"read": {
+			"ubus": {
+				"luci.manaray": [
+					"status",
+					"logs",
+					"test_proxy"
+				]
+			},
+			"uci": [ "manaray" ]
+		},
+		"write": {
+			"ubus": {
+				"luci.manaray": [
+					"service_action",
+					"update_sub",
+					"set_current_node",
+					"clear_sub_nodes"
+				]
+			},
+			"uci": [ "manaray" ]
+		}
+	}
+}

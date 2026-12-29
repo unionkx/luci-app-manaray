@@ -1,0 +1,12 @@
+#!/bin/sh
+
+chmod +x /etc/init.d/manaray 2>/dev/null
+chmod +x /usr/libexec/manaray/tproxy.sh 2>/dev/null
+chmod +x /usr/libexec/manaray/fw4-hook.sh 2>/dev/null
+chmod +x /usr/libexec/manaray/gen_config.uc 2>/dev/null
+chmod +x /usr/libexec/manaray/sub_update.uc 2>/dev/null
+
+rm -rf /tmp/luci-indexcache /tmp/luci-modulecache/ 2>/dev/null
+/etc/init.d/rpcd reload 2>/dev/null
+
+exit 0
