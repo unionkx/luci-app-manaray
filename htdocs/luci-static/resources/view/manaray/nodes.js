@@ -19,10 +19,10 @@ return view.extend({
 
 	render: function() {
 		var currentId = uci.get('manaray', 'global', 'current_node') || '';
-		var m = new form.Map('manaray', _('Nodes'),
-			_('Manage single or multiple Xray outbound nodes manually or via subscription import.'));
+		var m = new form.Map('manaray', _('节点'),
+			_('手动管理或通过订阅导入多个 Xray 出站节点。'));
 
-		var s = m.section(form.GridSection, 'node', _('Node List'));
+		var s = m.section(form.GridSection, 'node', _('节点列表'));
 		s.addremove = true;
 		s.anonymous = true;
 		s.sortable = true;
@@ -56,11 +56,11 @@ return view.extend({
 		};
 
 		var o;
-		o = s.option(form.Value, 'name', _('Remark'));
+		o = s.option(form.Value, 'name', _('备注'));
 		o.rmempty = false;
 		o.modalonly = false;
 
-		o = s.option(form.ListValue, 'protocol', _('Protocol'));
+		o = s.option(form.ListValue, 'protocol', _('协议'));
 		o.value('vmess', 'VMess');
 		o.value('vless', 'VLESS');
 		o.value('trojan', 'Trojan');
@@ -68,18 +68,18 @@ return view.extend({
 		o.default = 'vmess';
 		o.modalonly = false;
 
-		o = s.option(form.Value, 'address', _('Server Address'));
+		o = s.option(form.Value, 'address', _('服务器地址'));
 		o.datatype = 'host';
 		o.rmempty = false;
 		o.modalonly = false;
 
-		o = s.option(form.Value, 'port', _('Port'));
+		o = s.option(form.Value, 'port', _('端口'));
 		o.datatype = 'port';
 		o.default = '443';
 		o.rmempty = false;
 		o.modalonly = false;
 
-		o = s.option(form.ListValue, 'network', _('Transport'));
+		o = s.option(form.ListValue, 'network', _('传输方式'));
 		o.value('tcp', 'TCP');
 		o.value('ws', 'WebSocket (ws)');
 		o.value('grpc', 'gRPC');
@@ -87,7 +87,7 @@ return view.extend({
 		o.default = 'ws';
 		o.modalonly = false;
 
-		o = s.option(form.ListValue, 'security', _('TLS / Security'));
+		o = s.option(form.ListValue, 'security', _('安全层'));
 		o.value('none', _('None'));
 		o.value('tls', 'TLS');
 		o.value('reality', 'REALITY');

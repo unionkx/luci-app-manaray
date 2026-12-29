@@ -30,7 +30,7 @@ function renderDiag(st) {
 			E('td', { 'class': 'td left' }, (st.enabled ? 'Enabled' : 'Disabled') + ' / ' + (st.running ? 'Running (PID ' + st.pid + ')' : 'Stopped'))
 		]),
 		E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td left' }, _('Xray Version')),
+			E('td', { 'class': 'td left' }, _('Xray 版本')),
 			E('td', { 'class': 'td left' }, st.xray_version || '-')
 		]),
 		E('tr', { 'class': 'tr' }, [
@@ -38,7 +38,7 @@ function renderDiag(st) {
 			E('td', { 'class': 'td left' }, (st.socks_port || 10808) + ' / ' + (st.tproxy_port || 10809))
 		]),
 		E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td left' }, _('nftables / Policy Routes')),
+			E('td', { 'class': 'td left' }, _('透明代理状态')),
 			E('td', { 'class': 'td left' },
 				'table inet manaray_tproxy: ' + (st.tproxy_active ? 'OK' : 'OFF') +
 				' | IPv4 rule: ' + (st.route_v4_active ? 'OK' : 'OFF') +
@@ -91,7 +91,7 @@ return view.extend({
 		poll.add(refreshAll, 5);
 
 		return E('div', {}, [
-			E('h2', {}, _('Status & Logs')),
+			E('h2', {}, _('状态与日志')),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Runtime Diagnostics')),
 				diagContainer,

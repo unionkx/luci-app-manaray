@@ -36,8 +36,8 @@ return view.extend({
 	},
 
 	render: function() {
-		var m = new form.Map('manaray', _('Subscriptions'),
-			_('Import nodes from Base64 or plain subscription links (vmess://, vless://, trojan://, ss://). Manually added nodes are preserved when updating.'));
+		var m = new form.Map('manaray', _('订阅'),
+			_('支持从 Base64 或明文订阅导入 vmess://、vless://、trojan://、ss:// 节点。更新时保留手动节点。'));
 
 		var actionBar = E('div', { 'class': 'cbi-section' }, [
 			E('button', {
@@ -56,7 +56,7 @@ return view.extend({
 			}, _('Update All Subscriptions'))
 		]);
 
-		var s = m.section(form.GridSection, 'subscribe', _('Subscription List'));
+		var s = m.section(form.GridSection, 'subscribe', _('订阅列表'));
 		s.addremove = true;
 		s.anonymous = true;
 		s.nodescriptions = true;
@@ -96,24 +96,24 @@ return view.extend({
 		};
 
 		var o;
-		o = s.option(form.Flag, 'enabled', _('Enabled'));
+		o = s.option(form.Flag, 'enabled', _('已启用'));
 		o.default = '1';
 		o.rmempty = false;
 		o.modalonly = false;
 
-		o = s.option(form.Value, 'name', _('Name'));
+		o = s.option(form.Value, 'name', _('名称'));
 		o.rmempty = false;
 		o.modalonly = false;
 
-		o = s.option(form.Value, 'url', _('Subscription URL'));
+		o = s.option(form.Value, 'url', _('订阅地址'));
 		o.rmempty = false;
 		o.modalonly = false;
 
-		o = s.option(form.DummyValue, 'node_count', _('Nodes'));
+		o = s.option(form.DummyValue, 'node_count', _('节点数'));
 		o.default = '0';
 		o.modalonly = false;
 
-		o = s.option(form.DummyValue, 'last_update', _('Last Updated'));
+		o = s.option(form.DummyValue, 'last_update', _('最近更新'));
 		o.default = '-';
 		o.modalonly = false;
 

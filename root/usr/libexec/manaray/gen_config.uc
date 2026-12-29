@@ -249,6 +249,7 @@ if (enable_tproxy) {
 }
 
 let mode = r.mode || 'gfw';
+if (mode != 'gfw' && mode != 'bypass_cn' && mode != 'global') mode = 'gfw';
 let bypass_cn_ip = (mode == 'global') ? true : (mode == 'bypass_cn');
 let bypass_cn_domain = bypass_cn_ip;
 
