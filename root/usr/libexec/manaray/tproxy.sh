@@ -161,29 +161,29 @@ clear_routes_for() {
 	local mark="$1"
 	local table="$2"
 	[ -n "$mark" ] && [ -n "$table" ] || return 0
-	while ip rule show | grep -q "fwmark $mark lookup $table"; do
+	while ip rule show | grep -qE "fwmark  lookup ([[:space:]]|$)"; do
 		ip rule del fwmark "$mark" lookup "$table" 2>/dev/null || break
 	done
 	ip route flush table "$table" 2>/dev/null
-	while ip -6 rule show | grep -q "fwmark $mark lookup $table"; do
+	while ip -6 rule show | grep -qE "fwmark  lookup ([[:space:]]|$)"; do
 		ip -6 rule del fwmark "$mark" lookup "$table" 2>/dev/null || break
 	done
 	ip -6 route flush table "$table" 2>/dev/null
 }
 
 apply_routes() {
-	ip rule show | grep -q "fwmark $TPROXY_MARK lookup $ROUTE_TABLE" || \
+	ip rule show | grep -qE "fwmark  lookup ([[:space:]]|$)" || \
 		ip rule add fwmark "$TPROXY_MARK" lookup "$ROUTE_TABLE" pref "$ROUTE_TABLE"
 	ip route replace local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || \
 		ip route add local 0.0.0.0/0 dev lo table "$ROUTE_TABLE"
 
 	if [ "$IPV6_PROXY" = "1" ]; then
-		ip -6 rule show | grep -q "fwmark $TPROXY_MARK lookup $ROUTE_TABLE" || \
+		ip -6 rule show | grep -qE "fwmark  lookup ([[:space:]]|$)" || \
 			ip -6 rule add fwmark "$TPROXY_MARK" lookup "$ROUTE_TABLE" pref "$ROUTE_TABLE"
 		ip -6 route replace local ::/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || \
 			ip -6 route add local ::/0 dev lo table "$ROUTE_TABLE"
 	else
-		while ip -6 rule show | grep -q "fwmark $TPROXY_MARK lookup $ROUTE_TABLE"; do
+		while ip -6 rule show | grep -qE "fwmark  lookup ([[:space:]]|$)"; do
 			ip -6 rule del fwmark "$TPROXY_MARK" lookup "$ROUTE_TABLE" 2>/dev/null || break
 		done
 		ip -6 route flush table "$ROUTE_TABLE" 2>/dev/null
@@ -200,18 +200,17 @@ start_tproxy() {
 	fi
 
 	load_opts || return 1
+	write_nft || return 1
+	if ! nft -c -f "$NFT_FILE" >/dev/null 2>&1; then
+		log_err "nft check failed for $NFT_FILE"
+		return 1
+	fi
 
 	# Clean stale routes from previous config if mark/table changed.
 	if [ -n "$old_mark" ] && [ -n "$old_table" ]; then
 		if [ "$old_mark" != "$TPROXY_MARK" ] || [ "$old_table" != "$ROUTE_TABLE" ]; then
 			clear_routes_for "$old_mark" "$old_table"
 		fi
-	fi
-
-	write_nft || return 1
-	if ! nft -c -f "$NFT_FILE" >/dev/null 2>&1; then
-		log_err "nft check failed for $NFT_FILE"
-		return 1
 	fi
 
 	apply_routes

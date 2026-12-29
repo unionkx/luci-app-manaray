@@ -32,43 +32,36 @@ return view.extend({
 		o.default = '1';
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'mode', _('分流规则'));
-		o.uciconfig = 'manaray';
-		o.ucisection = 'rules';
+		var s2 = m.section(form.NamedSection, 'rules', 'rules', _('分流规则'));
+		s2.anonymous = true;
+
+		o = s2.option(form.ListValue, 'mode', _('分流规则'));
 		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
 		o.value('gfw', _('GFWList 模式'));
 		o.value('global', _('全局代理模式'));
 		o.default = 'gfw';
 
-
-		o = s.option(form.DynamicList, 'direct_domain', _('Custom Direct Domains'),
+		o = s2.option(form.DynamicList, 'direct_domain', _('Custom Direct Domains'),
 			_('Examples: domain:example.cn, geosite:apple, full:www.example.com'));
-		o.ucisection = 'rules';
 
-		o = s.option(form.DynamicList, 'direct_ip', _('Custom Direct IPs / CIDRs'),
+		o = s2.option(form.DynamicList, 'direct_ip', _('Custom Direct IPs / CIDRs'),
 			_('Examples: 1.2.3.4/32, 10.0.0.0/8, geoip:cn'));
-		o.ucisection = 'rules';
 
-		o = s.option(form.DynamicList, 'proxy_domain', _('Custom Proxy Domains'),
+		o = s2.option(form.DynamicList, 'proxy_domain', _('Custom Proxy Domains'),
 			_('Examples: domain:google.com, geosite:openai'));
-		o.ucisection = 'rules';
 
-		o = s.option(form.DynamicList, 'proxy_ip', _('Custom Proxy IPs / CIDRs'),
+		o = s2.option(form.DynamicList, 'proxy_ip', _('Custom Proxy IPs / CIDRs'),
 			_('Examples: 8.8.8.8/32, 1.1.1.1/32'));
-		o.ucisection = 'rules';
 
-		o = s.option(form.DynamicList, 'block_domain', _('Blocked Domains (Blackhole)'),
+		o = s2.option(form.DynamicList, 'block_domain', _('Blocked Domains (Blackhole)'),
 			_('Examples: geosite:category-ads-all'));
-		o.ucisection = 'rules';
 
-		o = s.option(form.ListValue, 'geo_source', _('规则数据更新源'));
-		o.ucisection = 'rules';
+		o = s2.option(form.ListValue, 'geo_source', _('规则数据更新源'));
 		o.value('xray-rules-dat', 'Xray-rules-dat');
 		o.value('domain-list-community', 'domain-list-community');
 		o.default = 'xray-rules-dat';
 
-		o = s.option(form.Flag, 'geo_auto_update', _('每周自动更新规则数据'));
-		o.ucisection = 'rules';
+		o = s2.option(form.Flag, 'geo_auto_update', _('每周自动更新规则数据'));
 		o.default = '0';
 		o.rmempty = false;
 

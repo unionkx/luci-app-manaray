@@ -244,7 +244,7 @@ function parse_link(line) {
 }
 
 function is_http_url(url) {
-	return match('' + url, /^https?:\/\/[A-Za-z0-9._~:\/?#\[\]@!$&'()*+,;=%-]+$/);
+	return match('' + url, /^https?:\/\/[A-Za-z0-9._~:\/?#\[\]@!$&'()*+,;=\-%]+$/);
 }
 
 function fetch_url(url) {

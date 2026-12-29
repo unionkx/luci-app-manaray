@@ -48,8 +48,9 @@ function get_status() {
 	let running = length(xray_pid) > 0;
 	let ver_line = is_exec(xray_bin) ? trim(run_cmd(shell_quote(xray_bin) + ' version 2>/dev/null | head -n 1')) : '';
 	let tproxy_active = trim(run_cmd('nft list table inet manaray_tproxy >/dev/null 2>&1 && echo 1 || echo 0')) == '1';
-	let route_v4 = trim(run_cmd('ip rule show 2>/dev/null | grep -q "lookup ' + (g.route_table || '100') + '" && echo 1 || echo 0')) == '1';
-	let route_v6 = trim(run_cmd('ip -6 rule show 2>/dev/null | grep -q "lookup ' + (g.route_table || '100') + '" && echo 1 || echo 0')) == '1';
+	let route_table = '' + (g.route_table || '100');
+	let route_v4 = trim(run_cmd("ip rule show 2>/dev/null | grep -qE 'lookup " + route_table + "([[:space:]]|$)' && echo 1 || echo 0")) == '1';
+	let route_v6 = trim(run_cmd("ip -6 rule show 2>/dev/null | grep -qE 'lookup " + route_table + "([[:space:]]|$)' && echo 1 || echo 0")) == '1';
 	let asset_dir = g.asset_dir || '/usr/share/xray';
 	let has_geosite = (stat(asset_dir + '/geosite.dat') != null);
 	let has_geoip = (stat(asset_dir + '/geoip.dat') != null);
