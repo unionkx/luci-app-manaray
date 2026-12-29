@@ -20,8 +20,7 @@ function is_exec(path) {
 	try {
 		return access('' + path, 'x');
 	} catch (e) {
-		let st = stat('' + path);
-		return st != null;
+		return false;
 	}
 }
 
@@ -43,7 +42,9 @@ function get_status() {
 	let cur_node = (length(cur_id) > 0) ? uci.get_all('manaray', cur_id) : null;
 
 	let xray_bin = resolve_xray_bin(uci);
-	let xray_pid = trim(run_cmd('pidof xray 2>/dev/null'));
+	let xray_pid = trim(run_cmd("pgrep -f 'xray run -c /var/etc/manaray/config.json' 2>/dev/null | head -n1"));
+	if (length(xray_pid) == 0)
+		xray_pid = trim(run_cmd('pidof xray 2>/dev/null | awk "{print \\$1}"'));
 	let running = length(xray_pid) > 0;
 	let ver_line = is_exec(xray_bin) ? trim(run_cmd(shell_quote(xray_bin) + ' version 2>/dev/null | head -n 1')) : '';
 	let tproxy_active = trim(run_cmd('nft list table inet manaray_tproxy >/dev/null 2>&1 && echo 1 || echo 0')) == '1';
@@ -52,6 +53,7 @@ function get_status() {
 	let asset_dir = g.asset_dir || '/usr/share/xray';
 	let has_geosite = (stat(asset_dir + '/geosite.dat') != null);
 	let has_geoip = (stat(asset_dir + '/geoip.dat') != null);
+	let ipv6_proxy = (g.enable_transparent || g.enable_tproxy || '0') == '1' ? (g.ipv6_proxy || '1') : '0';
 
 	let node_count = 0;
 	uci.foreach('manaray', 'node', () => { node_count++; });
@@ -60,6 +62,7 @@ function get_status() {
 		enabled: g.enabled || '0',
 		enable_tproxy: g.enable_transparent || g.enable_tproxy || '0',
 		enable_transparent: g.enable_transparent || g.enable_tproxy || '0',
+		ipv6_proxy: ipv6_proxy,
 		proxy_mode: g.proxy_mode || 'tproxy',
 		current_node: cur_id,
 		current_node_name: cur_node ? (cur_node.remark || cur_node.address || cur_id) : '',
@@ -186,6 +189,19 @@ function clear_sub_nodes(sub_id) {
 	for (let id in ids) {
 		uci.delete('manaray', id);
 	}
+
+	if (sub_id && length('' + sub_id) > 0) {
+		if (uci.get('manaray', sub_id) != null) {
+			uci.set('manaray', sub_id, 'node_count', '0');
+			uci.set('manaray', sub_id, 'last_update', '');
+		}
+	} else {
+		uci.foreach('manaray', 'subscribe', (s) => {
+			uci.set('manaray', s['.name'], 'node_count', '0');
+			uci.set('manaray', s['.name'], 'last_update', '');
+		});
+	}
+
 	uci.commit('manaray');
 	return { ok: true, removed: length(ids) };
 }
@@ -212,8 +228,11 @@ function set_current_node(node_id) {
 	if (length(id) > 64 || !match(id, /^[A-Za-z0-9_@.-]*$/))
 		return { ok: false, error: 'Invalid node id' };
 	let uci = cursor();
-	if (length(id) > 0 && uci.get('manaray', id, 'name') == null)
-		return { ok: false, error: 'Node not found' };
+	if (length(id) > 0) {
+		let sec = uci.get_all('manaray', id);
+		if (!sec || sec['.type'] != 'node')
+			return { ok: false, error: 'Node not found' };
+	}
 	uci.set('manaray', 'global', 'current_node', id);
 	uci.commit('manaray');
 	return { ok: true, current_node: id };

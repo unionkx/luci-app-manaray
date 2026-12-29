@@ -13,6 +13,10 @@ GEN_SCRIPT="/usr/libexec/manaray/gen_config.uc"
 TPROXY_SCRIPT="/usr/libexec/manaray/tproxy.sh"
 FW4_HOOK="/usr/libexec/manaray/fw4-hook.sh"
 
+log_err() {
+	logger -t manaray -p daemon.err "$*"
+}
+
 resolve_xray_bin() {
 	local bin
 	config_load manaray
@@ -74,13 +78,14 @@ start_service() {
 
 	if [ "$enabled" != "1" ]; then
 		"$TPROXY_SCRIPT" stop >/dev/null 2>&1
+		remove_fw4_include
 		rm -f "$CONF_FILE"
 		return 0
 	fi
 
 	local XRAY_BIN
 	XRAY_BIN="$(resolve_xray_bin)" || {
-		logger -t manaray -p daemon.err "xray binary not found (checked UCI xray_bin, /usr/bin/xray, /usr/local/bin/xray)"
+		log_err "xray binary not found (checked UCI xray_bin, /usr/bin/xray, /usr/local/bin/xray)"
 		"$TPROXY_SCRIPT" stop >/dev/null 2>&1
 		return 1
 	}
@@ -91,19 +96,43 @@ start_service() {
 	if ! /usr/bin/ucode "$GEN_SCRIPT" > "$TMP_CONF" 2>"$CONF_DIR/gen.err"; then
 		local gen_err
 		gen_err="$(tail -n 3 "$CONF_DIR/gen.err" 2>/dev/null | tr '\n' ' ' | head -c 240)"
-		logger -t manaray -p daemon.err "failed to generate config: ${gen_err}"
+		log_err "failed to generate config: ${gen_err}"
 		rm -f "$TMP_CONF"
-		[ -f "$CONF_FILE" ] || "$TPROXY_SCRIPT" stop >/dev/null 2>&1
-		return 1
+		if [ ! -f "$CONF_FILE" ]; then
+			"$TPROXY_SCRIPT" stop >/dev/null 2>&1
+			return 1
+		fi
+		log_err "using existing config; tproxy state left unchanged"
+		procd_open_instance "xray"
+		procd_set_param command "$XRAY_BIN" run -c "$CONF_FILE"
+		procd_set_param env XRAY_LOCATION_ASSET="$asset_dir"
+		procd_set_param file /etc/config/manaray
+		procd_set_param respawn 3600 5 5
+		procd_set_param stdout 1
+		procd_set_param stderr 1
+		procd_close_instance
+		return 0
 	fi
 
 	if ! XRAY_LOCATION_ASSET="$asset_dir" "$XRAY_BIN" run -test -c "$TMP_CONF" >"$CONF_DIR/test.log" 2>&1; then
 		local test_err
 		test_err="$(tail -n 5 "$CONF_DIR/test.log" 2>/dev/null | tr '\n' ' ' | head -c 240)"
-		logger -t manaray -p daemon.err "xray config test failed: ${test_err}"
+		log_err "xray config test failed: ${test_err}"
 		rm -f "$TMP_CONF"
-		[ -f "$CONF_FILE" ] || "$TPROXY_SCRIPT" stop >/dev/null 2>&1
-		return 1
+		if [ ! -f "$CONF_FILE" ]; then
+			"$TPROXY_SCRIPT" stop >/dev/null 2>&1
+			return 1
+		fi
+		log_err "using existing config; tproxy state left unchanged"
+		procd_open_instance "xray"
+		procd_set_param command "$XRAY_BIN" run -c "$CONF_FILE"
+		procd_set_param env XRAY_LOCATION_ASSET="$asset_dir"
+		procd_set_param file /etc/config/manaray
+		procd_set_param respawn 3600 5 5
+		procd_set_param stdout 1
+		procd_set_param stderr 1
+		procd_close_instance
+		return 0
 	fi
 
 	mv -f "$TMP_CONF" "$CONF_FILE"
@@ -120,9 +149,10 @@ start_service() {
 	if [ "$enable_tproxy" = "1" ]; then
 		ensure_fw4_include
 		"$TPROXY_SCRIPT" start >/dev/null 2>&1 || \
-			logger -t manaray -p daemon.err "failed to apply tproxy rules"
+			log_err "failed to apply tproxy rules"
 	else
 		"$TPROXY_SCRIPT" stop >/dev/null 2>&1
+		remove_fw4_include
 	fi
 }
 
@@ -142,5 +172,6 @@ reload_service() {
 		stop
 		return 0
 	fi
+	stop
 	start
 }

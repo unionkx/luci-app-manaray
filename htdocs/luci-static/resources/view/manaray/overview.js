@@ -50,7 +50,9 @@ function renderStatusContent(st) {
 				badge(st.tproxy_active, _('Active'), _('Inactive')),
 				'  ',
 				E('span', { 'style': 'color:#666;font-size:12px;' },
-					_(st.tproxy_active ? 'IPv4 / IPv6 运行正常' : '当前未运行'))
+					st.tproxy_active
+						? ('IPv4: ' + (st.route_v4_active ? 'OK' : 'OFF') + ' / IPv6: ' + ((st.ipv6_proxy === '1' || st.ipv6_proxy === 1) ? (st.route_v6_active ? 'OK' : 'OFF') : 'Disabled'))
+						: _('当前未运行'))
 			])
 		]),
 		E('tr', { 'class': 'tr' }, [

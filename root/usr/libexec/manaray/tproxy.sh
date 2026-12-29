@@ -5,6 +5,60 @@ NFT_FILE="$CONF_DIR/tproxy.nft"
 STATE_FILE="$CONF_DIR/tproxy.state"
 TABLE_NAME="manaray_tproxy"
 
+log_err() {
+	logger -t manaray-tproxy -p daemon.err "$*" 2>/dev/null || true
+	echo "manaray-tproxy: $*" >&2
+}
+
+is_uint() {
+	case "$1" in
+		''|*[!0-9]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+is_mark() {
+	case "$1" in
+		'' ) return 1 ;;
+		0x[0-9A-Fa-f]*|0X[0-9A-Fa-f]*)
+			case "${1#??}" in ''|*[!0-9A-Fa-f]*) return 1 ;; *) return 0 ;; esac ;;
+		*[!0-9]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+is_safe_ifname() {
+	case "$1" in
+		''|*[!A-Za-z0-9_.:-]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+validate_opts() {
+	if ! is_uint "$TPROXY_PORT" || [ "$TPROXY_PORT" -lt 1 ] || [ "$TPROXY_PORT" -gt 65535 ]; then
+		log_err "invalid tproxy_port: $TPROXY_PORT"
+		return 1
+	fi
+	if ! is_mark "$TPROXY_MARK"; then
+		log_err "invalid tproxy_mark: $TPROXY_MARK"
+		return 1
+	fi
+	if ! is_uint "$ROUTE_TABLE" || [ "$ROUTE_TABLE" -lt 1 ] || [ "$ROUTE_TABLE" -gt 65535 ]; then
+		log_err "invalid route_table: $ROUTE_TABLE"
+		return 1
+	fi
+	if ! is_uint "$OUTBOUND_MARK" || [ "$OUTBOUND_MARK" -lt 0 ] || [ "$OUTBOUND_MARK" -gt 4294967295 ]; then
+		log_err "invalid outbound_mark: $OUTBOUND_MARK"
+		return 1
+	fi
+	case "$IPV6_PROXY" in 0|1) ;; *) log_err "invalid ipv6_proxy: $IPV6_PROXY"; return 1 ;; esac
+	if ! is_safe_ifname "$LAN_IFNAME"; then
+		log_err "invalid lan_ifname: $LAN_IFNAME"
+		return 1
+	fi
+	return 0
+}
+
 load_opts() {
 	TPROXY_PORT="$(uci -q get manaray.global.tproxy_port || echo 10809)"
 	TPROXY_MARK="$(uci -q get manaray.global.tproxy_mark || echo 0x1)"
@@ -13,6 +67,7 @@ load_opts() {
 	IPV6_PROXY="$(uci -q get manaray.global.ipv6_proxy || echo 1)"
 	LAN_IFNAME="$(uci -q get manaray.global.lan_ifname || echo br-lan)"
 	PROXY_MODE="tproxy"
+	validate_opts
 }
 
 save_state() {
@@ -33,13 +88,13 @@ load_state() {
 }
 
 outmark_hex() {
-	printf "0x%x" "$1" 2>/dev/null || echo "0xff"
+	printf "0x%x" "$1" 2>/dev/null || return 1
 }
 
 write_nft() {
 	mkdir -p "$CONF_DIR"
-	local om_hex if_match
-	om_hex="$(outmark_hex "$OUTBOUND_MARK")"
+	local om_hex if_match ipv4_capture
+	om_hex="$(outmark_hex "$OUTBOUND_MARK")" || return 1
 	if_match="iifname != \"$LAN_IFNAME\" return"
 	ipv4_capture="meta nfproto ipv4 meta l4proto { tcp, udp } tproxy ip to 127.0.0.1:$TPROXY_PORT meta mark set $TPROXY_MARK accept"
 
@@ -81,7 +136,7 @@ table inet $TABLE_NAME {
 		type filter hook prerouting priority mangle; policy accept;
 		$if_match
 		meta mark $om_hex return
-		fib daddr type { broadcast, multicast } return
+		fib daddr type { broadcast, multicast, local } return
 
 		meta nfproto ipv4 ip daddr @lan_bypass_v4 return
 		$ipv4_capture
@@ -119,13 +174,13 @@ clear_routes_for() {
 apply_routes() {
 	ip rule show | grep -q "fwmark $TPROXY_MARK lookup $ROUTE_TABLE" || \
 		ip rule add fwmark "$TPROXY_MARK" lookup "$ROUTE_TABLE" pref "$ROUTE_TABLE"
-	ip route show table "$ROUTE_TABLE" | grep -q "local default dev lo" || \
+	ip route replace local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || \
 		ip route add local 0.0.0.0/0 dev lo table "$ROUTE_TABLE"
 
 	if [ "$IPV6_PROXY" = "1" ]; then
 		ip -6 rule show | grep -q "fwmark $TPROXY_MARK lookup $ROUTE_TABLE" || \
 			ip -6 rule add fwmark "$TPROXY_MARK" lookup "$ROUTE_TABLE" pref "$ROUTE_TABLE"
-		ip -6 route show table "$ROUTE_TABLE" | grep -q "local ::/0 dev lo" || \
+		ip -6 route replace local ::/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || \
 			ip -6 route add local ::/0 dev lo table "$ROUTE_TABLE"
 	else
 		while ip -6 rule show | grep -q "fwmark $TPROXY_MARK lookup $ROUTE_TABLE"; do
@@ -144,7 +199,7 @@ start_tproxy() {
 		old_table="$ROUTE_TABLE"
 	fi
 
-	load_opts
+	load_opts || return 1
 
 	# Clean stale routes from previous config if mark/table changed.
 	if [ -n "$old_mark" ] && [ -n "$old_table" ]; then
@@ -153,10 +208,18 @@ start_tproxy() {
 		fi
 	fi
 
-	nft delete table inet "$TABLE_NAME" >/dev/null 2>&1
-	write_nft
+	write_nft || return 1
+	if ! nft -c -f "$NFT_FILE" >/dev/null 2>&1; then
+		log_err "nft check failed for $NFT_FILE"
+		return 1
+	fi
+
 	apply_routes
-	nft -f "$NFT_FILE"
+	nft delete table inet "$TABLE_NAME" >/dev/null 2>&1
+	if ! nft -f "$NFT_FILE"; then
+		log_err "failed to load nft rules from $NFT_FILE"
+		return 1
+	fi
 	save_state
 }
 
@@ -168,7 +231,13 @@ stop_tproxy() {
 		s_mark="$TPROXY_MARK"
 		s_table="$ROUTE_TABLE"
 	fi
-	load_opts
+
+	# Load current config for cleanup; fall back to state/defaults if invalid.
+	if ! load_opts; then
+		[ -n "$s_mark" ] && TPROXY_MARK="$s_mark"
+		[ -n "$s_table" ] && ROUTE_TABLE="$s_table"
+	fi
+
 	nft delete table inet "$TABLE_NAME" >/dev/null 2>&1
 	# Clean by current config and also by saved state (in case config changed).
 	clear_routes_for "$TPROXY_MARK" "$ROUTE_TABLE"

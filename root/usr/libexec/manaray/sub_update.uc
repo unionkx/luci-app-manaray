@@ -243,13 +243,34 @@ function parse_link(line) {
 	return null;
 }
 
+function is_http_url(url) {
+	return match('' + url, /^https?:\/\/[A-Za-z0-9._~:\/?#\[\]@!$&'()*+,;=%-]+$/);
+}
+
 function fetch_url(url) {
+	if (!is_http_url(url))
+		return null;
 	let q = shell_quote(url);
 	let fp = popen(`curl -fsSL --max-time 25 --connect-timeout 10 ${q} 2>/dev/null || uclient-fetch -qO- -T 25 ${q} 2>/dev/null`, 'r');
 	if (!fp) return null;
 	let data = fp.read('all');
 	fp.close();
 	return data;
+}
+
+function valid_node(n) {
+	if (!n || type(n) != 'object') return false;
+	let proto = lc(n.protocol || '');
+	let addr = trim(n.address || '');
+	let port = int(n.port);
+	if (length(addr) == 0 || port <= 0 || port > 65535) return false;
+	if (proto == 'vmess' || proto == 'vless')
+		return length(trim(n.uuid || '')) > 0;
+	if (proto == 'trojan')
+		return length(trim(n.password || '')) > 0;
+	if (proto == 'shadowsocks')
+		return length(trim(n.password || '')) > 0 && length(trim(n.ss_method || '')) > 0;
+	return false;
 }
 
 function update_one_sub(uci, sub_id) {
@@ -259,21 +280,24 @@ function update_one_sub(uci, sub_id) {
 	}
 	let raw = fetch_url(trim(s.url));
 	if (!raw || length(trim(raw)) == 0) {
-		return { ok: false, id: sub_id, error: 'Failed to download subscription' };
+		return { ok: false, id: sub_id, error: 'Failed to download subscription (or invalid URL scheme; only http/https allowed)' };
 	}
-	let decoded = raw;
-	if (index(raw, '://') < 0) {
-		let b = safe_b64dec(raw);
+	let decoded = replace('' + raw, /^\uFEFF/, '');
+	if (index(decoded, '://') < 0) {
+		let b = safe_b64dec(decoded);
 		if (b && index(b, '://') >= 0) decoded = b;
 	}
 
 	let nodes = [];
+	let skipped = 0;
 	for (let line in split(decoded, /[\r\n]+/)) {
 		let n = parse_link(line);
-		if (n) push(nodes, n);
+		if (!n) continue;
+		if (valid_node(n)) push(nodes, n);
+		else skipped++;
 	}
 	if (length(nodes) == 0) {
-		return { ok: false, id: sub_id, error: 'No supported nodes found (vmess/vless/trojan/ss)' };
+		return { ok: false, id: sub_id, error: 'No supported nodes found (vmess/vless/trojan/ss)', skipped: skipped };
 	}
 
 	// Remove old nodes imported from this subscription only

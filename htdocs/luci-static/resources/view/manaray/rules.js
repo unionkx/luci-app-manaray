@@ -57,8 +57,38 @@ return view.extend({
 				E('code', {}, 'https://github.com/v2fly/domain-list-community/releases')
 			]),
 			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px' }, [
-				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() { callUpdateGeoIP().then(function(r) { ui.addNotification(null, E('p', {}, r && r.ok ? _('GeoIP 更新完成') : _('GeoIP 更新失败')), r && r.ok ? 'info' : 'error'); }); } }, _('更新 GeoIP')),
-				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() { callUpdateGeoSite().then(function(r) { ui.addNotification(null, E('p', {}, r && r.ok ? _('GeoSite 更新完成') : _('GeoSite 更新失败')), r && r.ok ? 'info' : 'error'); }); } }, _('更新 GeoSite'))
+				E('button', {
+					'class': 'cbi-button cbi-button-apply',
+					'click': function() {
+						ui.showModal(_('Updating GeoIP'), [E('p', { 'class': 'spinning' }, _('Downloading GeoIP data...'))]);
+						callUpdateGeoIP().then(function(r) {
+							ui.hideModal();
+							if (r && r.ok)
+								ui.addNotification(null, E('p', {}, _('GeoIP 更新完成')), 'info');
+							else
+								ui.addNotification(null, E('p', {}, _('GeoIP 更新失败: ') + ((r && r.error) || '')), 'error');
+						}).catch(function(e) {
+							ui.hideModal();
+							ui.addNotification(null, E('p', {}, _('GeoIP 更新失败: ') + e.message), 'error');
+						});
+					}
+				}, _('更新 GeoIP')),
+				E('button', {
+					'class': 'cbi-button cbi-button-apply',
+					'click': function() {
+						ui.showModal(_('Updating GeoSite'), [E('p', { 'class': 'spinning' }, _('Downloading GeoSite data...'))]);
+						callUpdateGeoSite().then(function(r) {
+							ui.hideModal();
+							if (r && r.ok)
+								ui.addNotification(null, E('p', {}, _('GeoSite 更新完成')), 'info');
+							else
+								ui.addNotification(null, E('p', {}, _('GeoSite 更新失败: ') + ((r && r.error) || '')), 'error');
+						}).catch(function(e) {
+							ui.hideModal();
+							ui.addNotification(null, E('p', {}, _('GeoSite 更新失败: ') + e.message), 'error');
+						});
+					}
+				}, _('更新 GeoSite'))
 			])
 		]);
 
