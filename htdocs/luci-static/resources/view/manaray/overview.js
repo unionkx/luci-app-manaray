@@ -153,22 +153,7 @@ return view.extend({
 			o.value(n['.name'], '[' + (n.protocol || 'vmess').toUpperCase() + '] ' + label);
 		});
 
-		o = s.option(form.Flag, 'enable_transparent', _('启用透明代理'),
-			_('使用 fw4/nftables 接管局域网流量。请关闭软/硬件 Flow Offloading 以避免绕过代理规则。'));
-		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'));
-		o.value('tproxy', _('透明代理（TPROXY，支持 TCP/UDP）'));
-		o.depends('enable_transparent', '1');
-		o.default = 'tproxy';
-		o.rmempty = false;
-		o.description = _('当前版本仅支持 TPROXY（fw4/nftables）。');
-
-
-		o = s.option(form.Flag, 'ipv6_proxy', _('Enable IPv6 Transparent Proxy'));
-		o.depends('enable_transparent', '1');
-		o.default = '1';
-		o.rmempty = false;
 
 		o = s.option(form.Value, 'lan_ifname', _('LAN Interface'));
 		o.depends('enable_transparent', '1');
