@@ -78,10 +78,13 @@ jobs:
           cd "$SDK"
           ./scripts/feeds update luci
           ./scripts/feeds install -a -p luci
+          ./scripts/feeds install lua
+          ./scripts/feeds install liblua
           rm -rf package/luci-app-manaray
           mkdir -p package/luci-app-manaray
           rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/" package/luci-app-manaray/
           sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${{ steps.ver.outputs.pkg_ver }}/" package/luci-app-manaray/Makefile
+          grep -q '^CONFIG_PACKAGE_lua=y$' .config || printf 'CONFIG_PACKAGE_lua=y\nCONFIG_PACKAGE_liblua=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_luci-base=y\n' >> .config
 
       - name: Compile luci-app-manaray
         run: |
@@ -101,9 +104,8 @@ jobs:
         with:
           name: build-failure-logs
           path: |
-            /tmp/openwrt-*/logs/**
-            /tmp/openwrt-*/build_dir/**/.*.log
-            /tmp/openwrt-*/logs/.*
+            ${{ runner.temp }}/sdk/logs/**
+            ${{ runner.temp }}/sdk/build_dir/**/.*.log
           if-no-files-found: warn
           retention-days: 7
 
