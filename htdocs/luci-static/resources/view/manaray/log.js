@@ -27,14 +27,14 @@ function renderDiag(st) {
 	return E('table', { 'class': 'table' }, [
 		E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left', 'width': '28%' }, _('Service Enabled / Running')),
-			E('td', { 'class': 'td left' }, (st.enabled ? 'Enabled' : 'Disabled') + ' / ' + (st.running ? 'Running (PID ' + st.pid + ')' : 'Stopped'))
+			E('td', { 'class': 'td left' }, ((st.enabled === '1' || st.enabled === 1 || st.enabled === true) ? 'Enabled' : 'Disabled') + ' / ' + (st.running ? 'Running (PID ' + (st.pid || '') + ')' : 'Stopped'))
 		]),
 		E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left' }, _('Xray 版本')),
 			E('td', { 'class': 'td left' }, st.xray_version || '-')
 		]),
 		E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td left' }, _('Ports (SOCKS5 / TPROXY)')),
+			E('td', { 'class': 'td left' }, _('端口（SOCKS5 / TPROXY）')),
 			E('td', { 'class': 'td left' }, (st.socks_port || 10808) + ' / ' + (st.tproxy_port || 10809))
 		]),
 		E('tr', { 'class': 'tr' }, [

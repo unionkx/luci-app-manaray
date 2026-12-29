@@ -7,7 +7,7 @@
 
 var callUpdateSub = rpc.declare({
 	object: 'luci.manaray',
-	method: 'update_sub',
+	method: 'update_subscribe',
 	params: ['sub_id'],
 	expect: {}
 });
