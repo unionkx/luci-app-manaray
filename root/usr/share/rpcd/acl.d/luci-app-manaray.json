@@ -6,6 +6,7 @@
 				"luci.manaray": [
 					"status",
 					"logs",
+					"tail_log",
 					"test_proxy"
 				]
 			},
@@ -16,6 +17,7 @@
 				"luci.manaray": [
 					"service_action",
 					"update_sub",
+					"update_subscribe",
 					"set_current_node",
 					"clear_sub_nodes"
 				]
