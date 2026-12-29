@@ -42,6 +42,11 @@ write_nft() {
 	local om_hex if_match
 	om_hex="$(outmark_hex "$OUTBOUND_MARK")"
 	if_match="iifname != \"$LAN_IFNAME\" return"
+	if [ "$PROXY_MODE" = "redirect" ]; then
+		ipv4_capture="meta nfproto ipv4 meta l4proto tcp redirect to :$TPROXY_PORT"
+	else
+		ipv4_capture="meta nfproto ipv4 meta l4proto { tcp, udp } tproxy ip to 127.0.0.1:$TPROXY_PORT meta mark set $TPROXY_MARK accept"
+	fi
 
 	cat <<EOF > "$NFT_FILE"
 table inet $TABLE_NAME {
@@ -84,11 +89,7 @@ table inet $TABLE_NAME {
 		fib daddr type { broadcast, multicast } return
 
 		meta nfproto ipv4 ip daddr @lan_bypass_v4 return
-		if [ "$PROXY_MODE" = "redirect" ]; then
-			meta nfproto ipv4 meta l4proto tcp redirect to :$TPROXY_PORT
-		else
-			meta nfproto ipv4 meta l4proto { tcp, udp } tproxy ip to 127.0.0.1:$TPROXY_PORT meta mark set $TPROXY_MARK accept
-		fi
+		$ipv4_capture
 EOF
 
 	if [ "$IPV6_PROXY" = "1" ] && [ "$PROXY_MODE" = "tproxy" ]; then

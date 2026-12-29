@@ -4,14 +4,14 @@
 
 return view.extend({
 	render: function() {
-		var m = new form.Map('manaray', _('Routing Rules'),
-			_('Configure Xray routing mode and custom domain/IP rules. Private IPs (geoip:private) always bypass the proxy.'));
+		var m = new form.Map('manaray', _('分流规则'),
+			_('配置 Xray 分流模式与自定义域名/IP 规则。私有地址始终直连。'));
 
-		var s = m.section(form.NamedSection, 'rules', 'rules', _('Rule Settings'));
+		var s = m.section(form.NamedSection, 'rules', 'rules', _('分流设置'));
 		s.anonymous = true;
 
 		var o;
-		o = s.option(form.ListValue, 'mode', _('Routing Mode'));
+		o = s.option(form.ListValue, 'mode', _('分流规则'));
 		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
 		o.value('gfw', _('GFWList 模式'));
 		o.value('global', _('全局代理模式'));

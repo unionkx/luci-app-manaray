@@ -130,14 +130,14 @@ return view.extend({
 		var m = new form.Map('manaray', _('ManaRay'),
 			_('用于 OpenWrt 25.12 的轻量 Xray 管理插件，支持透明代理和分流规则。'));
 
-		var s = m.section(form.NamedSection, 'global', 'global', _('Basic Settings'));
+		var s = m.section(form.NamedSection, 'global', 'global', _('基本设置'));
 		s.anonymous = true;
 
 		var o;
-		o = s.option(form.Flag, 'enabled', _('Enable ManaRay'));
+		o = s.option(form.Flag, 'enabled', _('启用 ManaRay'));
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'current_node', _('Current Node'));
+		o = s.option(form.ListValue, 'current_node', _('当前节点'));
 		o.value('', _('-- Select a node --'));
 		uci.sections('manaray', 'node', function(n) {
 			var label = n.name || ((n.address || '') + ':' + (n.port || ''));

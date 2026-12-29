@@ -204,6 +204,7 @@ let enable_transparent = g.enable_transparent;
 let enable_tproxy = (enable_transparent == null || enable_transparent == '')
 	? as_bool(g.enable_tproxy, true)
 	: as_bool(enable_transparent, true);
+let proxy_mode = g.proxy_mode || 'tproxy';
 let loglevel = g.loglevel || 'warning';
 let dns_foreign = trim(g.dns_foreign || '1.1.1.1');
 let dns_domestic = trim(g.dns_domestic || '223.5.5.5');
@@ -222,25 +223,29 @@ let inbounds = [
 ];
 
 if (enable_tproxy) {
-	push(inbounds, {
-		tag: 'tproxy-in',
+	let transparent_inbound = {
+		tag: 'transparent-in',
 		port: tproxy_port,
 		protocol: 'dokodemo-door',
 		settings: {
-			network: 'tcp,udp',
+			network: 'tcp',
 			followRedirect: true
-		},
-		streamSettings: {
-			sockopt: {
-				tproxy: 'tproxy'
-			}
 		},
 		sniffing: {
 			enabled: true,
 			destOverride: [ 'http', 'tls', 'quic' ],
 			routeOnly: true
 		}
-	});
+	};
+	if (proxy_mode == 'tproxy') {
+		transparent_inbound.settings.network = 'tcp,udp';
+		transparent_inbound.streamSettings = {
+			sockopt: {
+				tproxy: 'tproxy'
+			}
+		};
+	}
+	push(inbounds, transparent_inbound);
 }
 
 let mode = r.mode || 'gfw';

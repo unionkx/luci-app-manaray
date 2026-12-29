@@ -11,7 +11,7 @@
 		}
 	},
 	"admin/services/manaray/overview": {
-		"title": "Overview",
+		"title": "概览",
 		"order": 10,
 		"action": {
 			"type": "view",
@@ -19,7 +19,7 @@
 		}
 	},
 	"admin/services/manaray/nodes": {
-		"title": "Nodes",
+		"title": "节点",
 		"order": 20,
 		"action": {
 			"type": "view",
@@ -27,7 +27,7 @@
 		}
 	},
 	"admin/services/manaray/subscribe": {
-		"title": "Subscriptions",
+		"title": "订阅",
 		"order": 30,
 		"action": {
 			"type": "view",
@@ -35,7 +35,7 @@
 		}
 	},
 	"admin/services/manaray/rules": {
-		"title": "Routing Rules",
+		"title": "分流规则",
 		"order": 40,
 		"action": {
 			"type": "view",
@@ -43,7 +43,7 @@
 		}
 	},
 	"admin/services/manaray/log": {
-		"title": "Status & Logs",
+		"title": "状态与日志",
 		"order": 50,
 		"action": {
 			"type": "view",
