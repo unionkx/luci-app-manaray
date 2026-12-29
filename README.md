@@ -40,15 +40,101 @@ ssh root@<router-ip> "sh /etc/uci-defaults/40_luci-manaray"
 
 完成后刷新 LuCI 网页，在 **服务 → ManaRay** 中配置节点并启用。
 
-## 使用 OpenWrt SDK / Buildroot 打包
+## 编译进 OpenWrt 25.12
 
-将本仓库放到 OpenWrt Feeds 的 `package/luci-app-manaray`，然后在 `menuconfig` 中选中：
+> 本仓库目前为**私有仓库**，在编译机上克隆前请先配置 SSH 密钥或 GitHub 访问凭据。
 
-```text
-LuCI -> 3. Applications -> luci-app-manaray
+### 方式 A：Buildroot 源码编译进固件
+
+1. 进入 OpenWrt 25.12 源码根目录，安装/更新 feeds：
+
+```sh
+./scripts/feeds update -a
+./scripts/feeds install -a
 ```
 
-执行编译即可生成 `.apk`（OpenWrt 25.12）或 `.ipk` 安装包。
+2. 将本仓库放入 `package/` 目录：
+
+```sh
+# 二选一：HTTPS 或 SSH
+git clone https://github.com/unionkx/luci-app-manaray.git package/luci-app-manaray
+# git clone git@github.com:unionkx/luci-app-manaray.git package/luci-app-manaray
+```
+
+3. 打开配置菜单并选中插件：
+
+```sh
+make menuconfig
+```
+
+路径：`LuCI` → `3. Applications` → `luci-app-manaray`：
+- 按 **`Y`**（显示 `<*>`）：直接**编译进固件镜像**（刷机后自带）
+- 按 **`M`**（显示 `<M>`）：编译为独立 **`.apk` 安装包**
+
+*(插件 `Makefile` 已声明依赖 `luci-base`、`ucode`、`ucode-mod-fs`、`ucode-mod-uci`、`ucode-mod-ubus`、`xray-core`、`kmod-nft-tproxy`、`kmod-nft-socket`、`ip-full`、`curl`，选中后会自动带入；若菜单中未出现 `xray-core`，请确认 `packages` feed 已更新安装。)*
+
+4. 开始编译：
+
+```sh
+# 编译整个固件（包含本插件）
+make -j$(nproc) V=s
+
+# 仅单独编译本插件（输出 .apk）
+make package/luci-app-manaray/compile V=s
+```
+
+5. 产物位置：
+   - 固件镜像：`bin/targets/<target>/<subtarget>/`
+   - 单独安装包：`bin/packages/<arch>/base/` 或 `bin/packages/<arch>/luci/`（`luci-app-manaray-*.apk`）
+
+### 方式 B：使用 OpenWrt 25.12 SDK 仅编译 `.apk` 包
+
+1. 下载并解压对应架构的 OpenWrt 25.12 SDK，进入 SDK 目录后更新 feeds：
+
+```sh
+./scripts/feeds update packages luci
+./scripts/feeds install -a -p luci
+./scripts/feeds install xray-core curl ip-full
+```
+
+2. 将本仓库放入 SDK 的 `package/` 目录：
+
+```sh
+git clone https://github.com/unionkx/luci-app-manaray.git package/luci-app-manaray
+```
+
+3. 生成默认配置并编译单包：
+
+```sh
+make defconfig
+make package/luci-app-manaray/compile V=s
+```
+
+4. 上传生成的 `.apk` 到路由器并安装：
+
+```sh
+scp bin/packages/*/base/luci-app-manaray-*.apk root@<router-ip>:/tmp/
+ssh root@<router-ip> "apk add --allow-untrusted /tmp/luci-app-manaray-*.apk"
+```
+
+> 若使用在线镜像源，如因依赖签名或自定义包提示不可信，按实际 `apk` 提示确认即可。
+
+### 方式 C：在 `feeds.conf.default` 中集成（可选）
+
+如果习惯用自定义 feed 管理多个插件，可将本仓库放在某个本地目录或单独 feed 仓库后，在 `feeds.conf.default` 中添加：
+
+```text
+src-link manaray /path/to/your/feed-dir
+```
+
+然后执行：
+
+```sh
+./scripts/feeds update manaray
+./scripts/feeds install luci-app-manaray
+```
+
+*(后续更新代码只需在 `package/luci-app-manaray` 中 `git pull`，再重新执行 `make package/luci-app-manaray/compile V=s` 或整包编译。)*
 
 ## 目录结构
 
