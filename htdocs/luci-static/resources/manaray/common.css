@@ -1,16 +1,28 @@
 /* ManaRay LuCI local layout tweaks (scoped). */
 
 /* 两列布局：用于 overview.js 的基本设置、rules.js 的路由策略 */
+#cbi-manaray-global.cbi-section-node,
+#cbi-manaray-rules.cbi-section-node,
 #cbi-manaray-global > .cbi-section-node,
 #cbi-manaray-rules > .cbi-section-node {
-  display: grid;
+  display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 24px;
+  row-gap: 0;
 }
 
+#cbi-manaray-global.cbi-section-node > .cbi-value,
+#cbi-manaray-rules.cbi-section-node > .cbi-value,
 #cbi-manaray-global > .cbi-section-node > .cbi-value,
 #cbi-manaray-rules > .cbi-section-node > .cbi-value {
   margin: 0;
+  min-width: 0;
+}
+
+/* 缩小输入框，避免单列过宽 */
+#cbi-manaray-global .cbi-value-field,
+#cbi-manaray-rules .cbi-value-field {
+  min-width: 0;
 }
 
 #cbi-manaray-global .cbi-input-text,
@@ -26,9 +38,11 @@
 }
 
 @media (max-width: 900px) {
+  #cbi-manaray-global.cbi-section-node,
+  #cbi-manaray-rules.cbi-section-node,
   #cbi-manaray-global > .cbi-section-node,
   #cbi-manaray-rules > .cbi-section-node {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr !important;
   }
   #cbi-manaray-global .cbi-input-text,
   #cbi-manaray-global .cbi-input-select,
