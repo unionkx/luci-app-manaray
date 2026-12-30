@@ -166,7 +166,7 @@ table inet $TABLE_NAME {
 	}
 
 	chain divert {
-		type filter hook prerouting priority mangle; policy accept;
+		type filter hook prerouting priority mangle - 1; policy accept;
 		meta l4proto { tcp, udp } socket transparent 1 meta mark set $TPROXY_MARK accept
 	}
 

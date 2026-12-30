@@ -55,9 +55,16 @@ function get_status() {
 	let has_geosite = (stat(asset_dir + '/geosite.dat') != null);
 	let has_geoip = (stat(asset_dir + '/geoip.dat') != null);
 	let pmode = g.proxy_mode || 'tproxy';
-	if (pmode != 'tproxy' && pmode != 'redirect' && pmode != 'none' && pmode != 'off' && pmode != 'disabled' && pmode != '0')
+	let etp = '1';
+	if (pmode == 'none' || pmode == 'off' || pmode == 'disabled' || pmode == '0') {
+		etp = '0';
+	} else if (pmode != 'tproxy' && pmode != 'redirect') {
 		pmode = 'tproxy';
-	let etp = (pmode == 'none' || pmode == 'off' || pmode == 'disabled' || pmode == '0') ? '0' : ((g.enable_transparent != null && g.enable_transparent != '') ? (g.enable_transparent == '1' ? '1' : '0') : ((g.enable_tproxy || '0') == '1' ? '1' : '0'));
+		etp = '1';
+	}
+	// Compat: legacy-only configs where proxy_mode is absent.
+	if ((g.proxy_mode == null || g.proxy_mode == '') && g.enable_transparent != null && g.enable_transparent != '')
+		etp = ('' + g.enable_transparent) == '1' ? '1' : '0';
 	let ipv6_proxy = etp == '1' ? (g.ipv6_proxy || '0') : '0';
 
 	let node_count = 0;
@@ -71,7 +78,7 @@ function get_status() {
 		ipv6_proxy: ipv6_proxy,
 		proxy_mode: g.proxy_mode || 'tproxy',
 		current_node: cur_id,
-		current_node_name: cur_node ? (cur_node.remark || cur_node.address || cur_id) : '',
+		current_node_name: cur_node ? (cur_node.name || cur_node.address || cur_id) : '',
 		current_node_addr: cur_node ? ((cur_node.address || '') + ':' + (cur_node.port || '')) : '',
 		running: running,
 		pid: xray_pid,
@@ -230,12 +237,25 @@ function update_geo(kind) {
 	let source = uci.get('manaray', 'rules', 'geo_source') || 'xray-rules-dat';
 	if (source != 'xray-rules-dat' && source != 'domain-list-community')
 		return { ok: false, error: 'Invalid Geo update source' };
-	let cmd = `/usr/bin/ucode /usr/libexec/manaray/geo_update.uc ${shell_quote(kind)} ${shell_quote(source)} ${shell_quote(asset_dir)} 2>&1`;
-	let out = run_cmd(cmd);
+
+	// avoid concurrent runs
+	let running = trim(run_cmd('pgrep -f "/usr/libexec/manaray/geo_update.uc" >/dev/null 2>&1 && echo 1 || echo 0'));
+	if (running == '1')
+		return { ok: false, running: true, error: 'Geo update already running' };
+
+	run_cmd(`echo '${sprintf("%J", { ok: false, running: true, kind: kind, source: source })}' > /tmp/manaray_geo_update.status.json 2>/dev/null`);
+	let cmd = `/usr/bin/ucode /usr/libexec/manaray/geo_update.uc ${shell_quote(kind)} ${shell_quote(source)} ${shell_quote(asset_dir)} >/tmp/manaray_geo_update.log 2>&1 &`;
+	run_cmd(cmd);
+	return { ok: true, started: true, running: true, kind: kind, source: source };
+}
+
+function geo_update_status() {
+	let out = trim(run_cmd('cat /tmp/manaray_geo_update.status.json 2>/dev/null'));
 	let j = null;
-	try { j = json(out); } catch (e) { j = null; }
+	try { j = json(out); } catch(e) { j = null; }
 	if (j) return j;
-	return { ok: false, error: trim(out) || 'Geo data update failed' };
+	let running = trim(run_cmd('pgrep -f "/usr/libexec/manaray/geo_update.uc" >/dev/null 2>&1 && echo 1 || echo 0')) == '1';
+	return { ok: !running, running: running };
 }
 
 function set_current_node(node_id) {
@@ -296,6 +316,9 @@ const methods = {
 	},
 	check_geo_update: {
 		call: function() { return { ok: true, source: cursor().get('manaray', 'rules', 'geo_source') || 'xray-rules-dat' }; }
+	},
+	geo_update_status: {
+		call: function() { return geo_update_status(); }
 	}
 };
 

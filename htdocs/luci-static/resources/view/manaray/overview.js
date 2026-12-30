@@ -35,19 +35,7 @@ function renderStatusContent(st) {
 			E('td', { 'class': 'td left', 'style': 'word-break:break-word;overflow-wrap:anywhere;' }, [
 				badge(st.running, _('运行中') + (st.pid ? ' (PID ' + st.pid + ')' : ''), _('已停止')),
 				'  ',
-				E('span', { 'style': 'opacity:.8;font-size:12px;word-break:break-word;overflow-wrap:anywhere;' }, st.xray_version || ''),
-				st.xray_bin ? E('div', { 'style': 'opacity:.75;font-size:11px;margin-top:2px;word-break:break-all;overflow-wrap:anywhere;' }, _('二进制') + ': ' + st.xray_bin) : ''
-			])
-		]),
-		E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td left' }, _('透明代理')),
-			E('td', { 'class': 'td left', 'style': 'word-break:break-word;overflow-wrap:anywhere;' }, [
-				badge(st.tproxy_active, _('已启用'), _('未启用')),
-				'  ',
-				E('span', { 'style': 'opacity:.8;font-size:12px;' },
-					st.tproxy_active
-						? ((st.proxy_mode || 'tproxy').toUpperCase() + ' · IPv4: ' + (st.route_v4_active ? 'OK' : 'OFF') + ' / IPv6: ' + ((st.ipv6_proxy === '1' || st.ipv6_proxy === 1) ? (st.route_v6_active ? 'OK' : 'OFF') : 'Disabled'))
-						: _('当前未运行'))
+				E('span', { 'style': 'opacity:.8;font-size:12px;word-break:break-word;overflow-wrap:anywhere;' }, st.xray_version || '')
 			])
 		]),
 		E('tr', { 'class': 'tr' }, [
@@ -134,28 +122,73 @@ return view.extend({
 			o.value(n['.name'], '[' + (n.protocol || 'vmess').toUpperCase() + '] ' + label);
 		});
 
-		o = s.option(form.Flag, 'enable_transparent', _('启用透明代理'));
-		o.default = '1';
-		o.rmempty = false;
-		o.description = _('关闭后仅保留本地 SOCKS5 代理，不接管 LAN 透明流量。');
-
-		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'));
-		o.value('tproxy', _('TPROXY（TCP/UDP，透明代理）'));
-		o.value('redirect', _('REDIRECT（仅 TCP，透明代理）'));
-		o.default = 'tproxy';
-		o.rmempty = false;
-		o.depends('enable_transparent', '1');
-		o.description = _('TPROXY 支持 TCP/UDP；REDIRECT 仅适用于 TCP，不承诺 UDP/IPv6。');
-
-		o = s.option(form.Flag, 'ipv6_proxy', _('启用 IPv6 双栈'));
-		o.depends({ 'enable_transparent': '1', 'proxy_mode': 'tproxy' });
-		o.default = '1';
-		o.rmempty = false;
-
-		o = s.option(form.Value, 'lan_ifname', _('LAN 接口'));
-		o.default = 'br-lan';
-		o.placeholder = 'br-lan';
-		o.depends('enable_transparent', '1');
+		o = s.option(form.Value, '_proxy_mode_ui', _('代理方式'));
+		o.rawhtml = true;
+		o.cfgvalue = function(section_id) {
+			var enabled = (uci.get('manaray', section_id, 'enable_transparent') ?? uci.get('manaray', section_id, 'enable_tproxy') ?? '1') === '1';
+			var mode = uci.get('manaray', section_id, 'proxy_mode') || 'tproxy';
+			if (mode !== 'tproxy' && mode !== 'redirect') mode = 'tproxy';
+			if (!enabled) { enabled = true; mode = 'tproxy'; } // 不允许都不选，默认透明代理
+			var ipv6 = (uci.get('manaray', section_id, 'ipv6_proxy') || '1') === '1';
+			return JSON.stringify({ enabled: enabled, mode: mode, ipv6: ipv6 });
+		};
+		o.load = function(section_id) { return this.cfgvalue(section_id); };
+		o.renderWidget = function(section_id, option_index, cfgvalue) {
+			var v = { enabled: true, mode: 'tproxy', ipv6: true };
+			try { v = JSON.parse(cfgvalue || '{}'); } catch(e) {}
+			if (!v.enabled || (v.mode !== 'tproxy' && v.mode !== 'redirect')) { v.enabled = true; v.mode = 'tproxy'; }
+			var idT = 'manaray-proxy-tproxy';
+			var idR = 'manaray-proxy-redirect';
+			var id6 = 'manaray-proxy-ipv6';
+			var hidden = E('input', { id: this.cbid(section_id), name: this.cbid(section_id), type: 'hidden', value: cfgvalue || '' });
+			var tproxy = E('input', { id: idT, type: 'checkbox', checked: (v.enabled && v.mode === 'tproxy') ? 'checked' : null });
+			var redir  = E('input', { id: idR, type: 'checkbox', checked: (v.enabled && v.mode === 'redirect') ? 'checked' : null });
+			var ipv6   = E('input', { id: id6, type: 'checkbox', checked: v.ipv6 ? 'checked' : null });
+			function sync() {
+				if (tproxy.checked) redir.checked = false;
+				ipv6.disabled = !tproxy.checked;
+				if (!tproxy.checked) ipv6.checked = false;
+				hidden.value = JSON.stringify({ enabled: (tproxy.checked || redir.checked), mode: redir.checked ? 'redirect' : 'tproxy', ipv6: !!(tproxy.checked && ipv6.checked) });
+			}
+			tproxy.addEventListener('change', function() {
+				if (tproxy.checked) { redir.checked = false; }
+				else { tproxy.checked = true; redir.checked = false; } // 不能都不选
+				sync();
+			});
+			redir.addEventListener('change', function() {
+				if (redir.checked) { tproxy.checked = false; }
+				else { tproxy.checked = true; redir.checked = false; } // 不能都不选
+				sync();
+			});
+			sync();
+			return E('div', { id: 'manaray-proxy-mode-row', style: 'display:flex;align-items:center;gap:28px;flex-wrap:wrap;' }, [
+				hidden,
+				E('label', { style: 'display:inline-flex;align-items:center;gap:6px;' }, [tproxy, E('span', {}, _('透明代理'))]),
+				E('label', { id: 'manaray-proxy-ipv6-wrap', style: 'display:inline-flex;align-items:center;gap:6px;' }, [ipv6, E('span', {}, _('启用 IPv6 双栈'))]),
+				E('label', { style: 'display:inline-flex;align-items:center;gap:6px;margin-left:28px;' }, [redir, E('span', {}, _('重定向 (REDIRECT)'))])
+			]);
+		};
+		o.formvalue = function(section_id) {
+			var el = document.getElementById(this.cbid(section_id));
+			return el ? el.value : '';
+		};
+		o.write = function(section_id) {
+			var tproxy = document.getElementById('manaray-proxy-tproxy');
+			var redir = document.getElementById('manaray-proxy-redirect');
+			var ipv6 = document.getElementById('manaray-proxy-ipv6');
+			var useT = !!(tproxy && tproxy.checked);
+			var useR = !!(redir && redir.checked);
+			if (!useT && !useR) { useT = true; }
+			var enabled = '1';
+			var mode = useR ? 'redirect' : 'tproxy';
+			var ipv6v = (useT && ipv6 && ipv6.checked) ? '1' : '0';
+			uci.set('manaray', section_id, 'enable_transparent', enabled);
+			uci.set('manaray', section_id, 'enable_tproxy', enabled);
+			uci.set('manaray', section_id, 'proxy_mode', mode);
+			uci.set('manaray', section_id, 'ipv6_proxy', ipv6v);
+		};
+		o.remove = function() {};
+	o.validate = function() { return true; };
 
 		o = s.option(form.Value, 'socks_port', _('本地 SOCKS5 端口'));
 		o.datatype = 'port';
@@ -164,13 +197,7 @@ return view.extend({
 		o = s.option(form.Value, 'tproxy_port', _('TPROXY / REDIRECT 监听端口'));
 		o.datatype = 'port';
 		o.default = '10809';
-		o.depends('enable_transparent', '1');
 
-		o = s.option(form.Value, 'outbound_mark', _('出站防回环标记'));
-		o.datatype = 'uinteger';
-		o.default = '255';
-		o.depends('enable_transparent', '1');
-		o.description = _('匹配 Xray 出站 sockopt.mark 与 nftables 绕行规则（默认 255 / 0xff）。');
 
 		o = s.option(form.Value, 'dns_foreign', _('国外 DNS'));
 		o.default = '1.1.1.1';
@@ -178,16 +205,6 @@ return view.extend({
 		o = s.option(form.Value, 'dns_domestic', _('国内 DNS'));
 		o.default = '223.5.5.5';
 
-		o = s.option(form.Value, 'xray_bin', _('Xray 二进制路径'));
-		o.default = '/usr/bin/xray';
-		o.placeholder = '/usr/bin/xray';
-		o.description = _('自动回退：/usr/bin/xray、/usr/local/bin/xray。');
-
-		o = s.option(form.Value, 'asset_dir', _('规则目录（Geo 数据目录）'));
-		o.value('/usr/share/xray', '/usr/share/xray');
-		o.value('/usr/share/v2ray', '/usr/share/v2ray');
-		o.default = '/usr/share/xray';
-		o.description = _('目录中应包含 geoip.dat 和 geosite.dat。');
 
 		o = s.option(form.ListValue, 'loglevel', _('日志级别'));
 		o.value('debug', 'debug');
@@ -197,7 +214,28 @@ return view.extend({
 		o.value('none', 'none');
 		o.default = 'warning';
 
+		var sr = m.section(form.NamedSection, 'rules', 'rules');
+		sr.anonymous = true;
+		sr.addremove = false;
+		o = sr.option(form.ListValue, 'mode', _('分流模式'));
+		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
+		o.value('gfw', _('GFWList 模式'));
+		o.value('global', _('全局代理模式'));
+		o.default = 'gfw';
+
 		return m.render().then(function(mapEl) {
+			// 将分流模式移动到基本设置中，与日志级别同一行
+			var modeField = mapEl.querySelector('[data-name="mode"]');
+			var logField = mapEl.querySelector('[data-name="loglevel"]');
+			if (modeField && logField && logField.parentNode) {
+				logField.parentNode.insertBefore(modeField, logField.nextSibling);
+			}
+			// 隐藏空的 rules section 外壳
+			var rulesSec = mapEl.querySelector('#cbi-manaray-rules');
+			if (rulesSec) {
+				var rulesWrap = rulesSec.closest('.cbi-section') || rulesSec;
+				if (!rulesWrap.querySelector('.cbi-value:not([data-name="mode"])')) rulesWrap.style.display = 'none';
+			}
 			return E('div', {}, [statusBox, mapEl]);
 		});
 	}

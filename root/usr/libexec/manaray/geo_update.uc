@@ -59,33 +59,58 @@ if (source == 'xray-rules-dat') {
 }
 
 let target = asset_dir + '/' + filename;
-let tmp = target + '.tmp';
+let tmp = '/tmp/manaray_' + filename + '.tmp';
 let backup = target + '.bak';
+let lock = '/tmp/manaray_geo_update.lock';
+let status_file = '/tmp/manaray_geo_update.status.json';
+
+function write_status(obj) {
+	let fp = popen('cat > ' + shell_quote(status_file), 'w');
+	if (fp) { fp.write(sprintf('%J', obj)); fp.close(); }
+}
+
+write_status({ ok: false, running: true, kind: kind, source: source });
 
 let mkdir_res = run_rc('mkdir -p ' + shell_quote(asset_dir));
 if (mkdir_res.rc != 0) {
+	write_status({ ok: false, running: false, error: 'Failed to create asset directory' });
 	print(sprintf('%J\n', { ok: false, error: 'Failed to create asset directory' }));
 	exit(1);
 }
 
-let dl_res = run_rc('rm -f ' + shell_quote(tmp) + '; curl -fL --retry 2 --connect-timeout 10 --max-time 120 -o ' + shell_quote(tmp) + ' ' + shell_quote(url) + ' 2>/dev/null || uclient-fetch -q -O ' + shell_quote(tmp) + ' -T 120 ' + shell_quote(url) + ' 2>/dev/null');
+// Download to /tmp to avoid overlay RAM pressure; single tool with timeout.
+let dl_cmd = 'rm -f ' + shell_quote(tmp) + '; ';
+dl_cmd += 'if command -v curl >/dev/null 2>&1; then ';
+dl_cmd += 'curl -fL --retry 1 --connect-timeout 10 --max-time 120 -o ' + shell_quote(tmp) + ' ' + shell_quote(url) + ' >/dev/null 2>&1; ';
+dl_cmd += 'else ';
+dl_cmd += 'uclient-fetch -q -O ' + shell_quote(tmp) + ' -T 120 ' + shell_quote(url) + ' >/dev/null 2>&1; ';
+dl_cmd += 'fi';
+let dl_res = run_rc(dl_cmd);
 let st = stat(tmp);
 if (dl_res.rc != 0 || !st || st.size < 1024) {
 	run_cmd('rm -f ' + shell_quote(tmp));
+	write_status({ ok: false, running: false, kind: kind, error: 'Downloaded Geo data is missing or too small' });
 	print(sprintf('%J\n', { ok: false, error: 'Downloaded Geo data is missing or too small' }));
 	exit(1);
 }
 
-if (stat(target)) run_cmd('cp -p ' + shell_quote(target) + ' ' + shell_quote(backup));
-run_cmd('mv -f ' + shell_quote(tmp) + ' ' + shell_quote(target));
+if (stat(target)) run_cmd('cp -f ' + shell_quote(target) + ' ' + shell_quote(backup));
+let mv_res = run_rc('mv -f ' + shell_quote(tmp) + ' ' + shell_quote(target));
+if (mv_res.rc != 0) {
+	// /tmp and asset_dir may be different fs; fallback to cp
+	run_cmd('cp -f ' + shell_quote(tmp) + ' ' + shell_quote(target) + ' && rm -f ' + shell_quote(tmp));
+}
 
 st = stat(target);
 if (!st || st.size < 1024) {
-	if (stat(backup)) run_cmd('mv -f ' + shell_quote(backup) + ' ' + shell_quote(target));
+	if (stat(backup)) run_cmd('cp -f ' + shell_quote(backup) + ' ' + shell_quote(target));
 	run_cmd('rm -f ' + shell_quote(tmp));
+	write_status({ ok: false, running: false, kind: kind, error: 'Geo data install failed; previous file restored' });
 	print(sprintf('%J\n', { ok: false, error: 'Geo data install failed; previous file restored' }));
 	exit(1);
 }
 
 run_cmd('chmod 0644 ' + shell_quote(target));
-print(sprintf('%J\n', { ok: true, kind: kind, source: source, file: target, size: st.size }));
+let res = { ok: true, running: false, kind: kind, source: source, file: target, size: st.size };
+write_status(res);
+print(sprintf('%J\n', res));

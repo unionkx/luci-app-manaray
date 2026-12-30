@@ -8,6 +8,7 @@
 var callUpdateGeoIP = rpc.declare({ object: 'luci.manaray', method: 'update_geoip', expect: {} });
 var callUpdateGeoSite = rpc.declare({ object: 'luci.manaray', method: 'update_geosite', expect: {} });
 var callCheckGeo = rpc.declare({ object: 'luci.manaray', method: 'check_geo_update', expect: {} });
+var callGeoUpdateStatus = rpc.declare({ object: 'luci.manaray', method: 'geo_update_status', expect: {} });
 
 function ensureStyle() {
 	if (document.getElementById('manaray-common-style'))
@@ -33,12 +34,6 @@ return view.extend({
 
 		var s2 = m.section(form.NamedSection, 'rules', 'rules', _('路由策略'));
 		s2.anonymous = true;
-
-		o = s2.option(form.ListValue, 'mode', _('分流模式'));
-		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
-		o.value('gfw', _('GFWList 模式'));
-		o.value('global', _('全局代理模式'));
-		o.default = 'gfw';
 
 		o = s2.option(form.DynamicList, 'direct_domain', _('直连域名'),
 			_('示例：domain:example.cn、geosite:apple、full:www.example.com'));
@@ -76,6 +71,34 @@ return view.extend({
 		o.default = '0';
 		o.rmempty = false;
 
+		function pollGeoUpdate(title, kind) {
+			ui.showModal(title, [E('p', { 'class': 'spinning' }, _('正在下载并更新，请稍候...'))]);
+			var tries = 0;
+			var timer = window.setInterval(function() {
+				tries++;
+				callGeoUpdateStatus().then(function(s) {
+					if (s && s.running) {
+						if (tries > 90) {
+							window.clearInterval(timer);
+							ui.hideModal();
+							ui.addNotification(null, E('p', {}, _('更新超时，请稍后查看日志或重试。')), 'warning');
+						}
+						return;
+					}
+					window.clearInterval(timer);
+					ui.hideModal();
+					if (s && s.ok)
+						ui.addNotification(null, E('p', {}, (kind || 'Geo') + _(' 更新完成')), 'info');
+					else
+						ui.addNotification(null, E('p', {}, (kind || 'Geo') + _(' 更新失败: ') + ((s && s.error) || '')), 'error');
+				}).catch(function(e) {
+					window.clearInterval(timer);
+					ui.hideModal();
+					ui.addNotification(null, E('p', {}, _('更新状态查询失败: ') + e.message), 'error');
+				});
+			}, 2000);
+		}
+
 		var actionBar = E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('GeoIP / GeoSite 规则数据更新')),
 			E('p', { 'style': 'opacity:.8' }, _('更新规则数据后无需改节点配置；失败时保留旧文件。')),
@@ -95,33 +118,25 @@ return view.extend({
 							ui.addNotification(null, E('p', {}, _('domain-list-community 仅提供 GeoSite，不提供 GeoIP。请将更新源切换为 Xray-rules-dat 后再更新 GeoIP。')), 'warning');
 							return;
 						}
-						ui.showModal(_('正在更新 GeoIP'), [E('p', { 'class': 'spinning' }, _('正在下载 GeoIP 数据...'))]);
+						ui.showModal(_('正在更新 GeoIP'), [E('p', { 'class': 'spinning' }, _('正在启动更新...'))]);
 						callUpdateGeoIP().then(function(r) {
+							if (r && (r.started || r.running)) { pollGeoUpdate(_('正在更新 GeoIP'), 'GeoIP'); return; }
 							ui.hideModal();
-							if (r && r.ok)
-								ui.addNotification(null, E('p', {}, _('GeoIP 更新完成')), 'info');
-							else
-								ui.addNotification(null, E('p', {}, _('GeoIP 更新失败: ') + ((r && r.error) || '')), 'error');
-						}).catch(function(e) {
-							ui.hideModal();
-							ui.addNotification(null, E('p', {}, _('GeoIP 更新失败: ') + e.message), 'error');
-						});
+							if (r && r.ok) ui.addNotification(null, E('p', {}, _('GeoIP 更新完成')), 'info');
+							else ui.addNotification(null, E('p', {}, _('GeoIP 更新失败: ') + ((r && r.error) || '')), 'error');
+						}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('GeoIP 更新失败: ') + e.message), 'error'); });
 					}
 				}, _('更新 GeoIP')),
 				E('button', {
 					'class': 'cbi-button cbi-button-apply',
 					'click': function() {
-						ui.showModal(_('正在更新 GeoSite'), [E('p', { 'class': 'spinning' }, _('正在下载 GeoSite 数据...'))]);
+						ui.showModal(_('正在更新 GeoSite'), [E('p', { 'class': 'spinning' }, _('正在启动更新...'))]);
 						callUpdateGeoSite().then(function(r) {
+							if (r && (r.started || r.running)) { pollGeoUpdate(_('正在更新 GeoSite'), 'GeoSite'); return; }
 							ui.hideModal();
-							if (r && r.ok)
-								ui.addNotification(null, E('p', {}, _('GeoSite 更新完成')), 'info');
-							else
-								ui.addNotification(null, E('p', {}, _('GeoSite 更新失败: ') + ((r && r.error) || '')), 'error');
-						}).catch(function(e) {
-							ui.hideModal();
-							ui.addNotification(null, E('p', {}, _('GeoSite 更新失败: ') + e.message), 'error');
-						});
+							if (r && r.ok) ui.addNotification(null, E('p', {}, _('GeoSite 更新完成')), 'info');
+							else ui.addNotification(null, E('p', {}, _('GeoSite 更新失败: ') + ((r && r.error) || '')), 'error');
+						}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('GeoSite 更新失败: ') + e.message), 'error'); });
 					}
 				}, _('更新 GeoSite')),
 				E('button', {
@@ -142,20 +157,6 @@ return view.extend({
 		]);
 
 		return m.render().then(function(mapEl) {
-			// 将“分流模式”从路由策略区块中拆成独立区块（避免 LuCI 同名 section 重复 ID）
-			var modeField = mapEl.querySelector('.cbi-value[data-name="mode"]');
-			if (modeField) {
-				var modeSection = E('div', { 'class': 'cbi-section', 'id': 'manaray-mode-section' }, [
-					E('h3', {}, _('分流模式')),
-					E('div', { 'class': 'cbi-section-node' }, [ modeField ])
-				]);
-				var rulesSection = mapEl.querySelector('#cbi-manaray-rules');
-				var anchor = rulesSection ? rulesSection.closest('.cbi-section') : null;
-				if (anchor && anchor.parentNode)
-					anchor.parentNode.insertBefore(modeSection, anchor);
-				else
-					mapEl.insertBefore(modeSection, mapEl.firstChild);
-			}
 			return E('div', {}, [ mapEl, actionBar ]);
 		});
 	}

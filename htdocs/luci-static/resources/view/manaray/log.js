@@ -53,10 +53,17 @@ return view.extend({
 		var logs = data[1] || {};
 		var activeTab = 'service_log';
 
+		function errText(l) {
+			var parts = [];
+			if (l && l.gen_error) parts.push(_('配置生成/校验错误：\n') + l.gen_error);
+			if (l && l.test_log) parts.push(_('xray -test 输出：\n') + l.test_log);
+			return parts.length ? parts.join('\n\n') : _('无');
+		}
+
 		var diagContainer = E('div', { 'id': 'manaray-diag' }, [renderDiag(st)]);
-		var xrayPre = preBox('manaray-xray-log', logs.xray_log || _('未找到 Xray 日志。'));
-		var svcPre = preBox('manaray-svc-log', logs.service_log || _('未找到 ManaRay 日志。'));
-		var errPre = preBox('manaray-last-err', logs.last_error || _('无'));
+		var xrayPre = preBox('manaray-xray-log', logs.xray || _('未找到 Xray 日志。'));
+		var svcPre = preBox('manaray-svc-log', logs.manaray || _('未找到 ManaRay 日志。'));
+		var errPre = preBox('manaray-last-err', errText(logs));
 		var tabBody = E('div', {}, [svcPre]);
 
 		function showTab(name) {
@@ -74,9 +81,9 @@ return view.extend({
 				var d = document.getElementById('manaray-diag');
 				if (d) { d.innerHTML = ''; d.appendChild(renderDiag(res[0] || {})); }
 				var l = res[1] || {};
-				xrayPre.textContent = l.xray_log || _('未找到 Xray 日志。');
-				svcPre.textContent = l.service_log || _('未找到 ManaRay 日志。');
-				errPre.textContent = l.last_error || _('无');
+				xrayPre.textContent = l.xray || _('未找到 Xray 日志。');
+				svcPre.textContent = l.manaray || _('未找到 ManaRay 日志。');
+				errPre.textContent = errText(l);
 			});
 		}
 

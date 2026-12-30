@@ -117,59 +117,36 @@ function build_proxy_outbound(node, outbound_mark) {
 		streamSettings: build_stream_settings(node, outbound_mark)
 	};
 
+	// Xray-core 26.12.22+ removed nested vnext/servers; use flat settings.
 	if (proto == 'vmess') {
 		outbound.settings = {
-			vnext: [
-				{
-					address: addr,
-					port: port,
-					users: [
-						{
-							id: trim(node.uuid || ''),
-							alterId: as_int(node.alter_id, 0),
-							security: node.security_method || 'auto'
-						}
-					]
-				}
-			]
+			address: addr,
+			port: port,
+			id: trim(node.uuid || ''),
+			alterId: as_int(node.alter_id, 0),
+			security: node.security_method || 'auto'
 		};
 	} else if (proto == 'vless') {
-		let user = {
+		outbound.settings = {
+			address: addr,
+			port: port,
 			id: trim(node.uuid || ''),
 			encryption: trim(node.encryption || 'none') || 'none'
 		};
-		if (node.flow && length(trim(node.flow)) > 0) {
-			user.flow = trim(node.flow);
-		}
-		outbound.settings = {
-			vnext: [
-				{
-					address: addr,
-					port: port,
-					users: [ user ]
-				}
-			]
-		};
+		if (node.flow && length(trim(node.flow)) > 0)
+			outbound.settings.flow = trim(node.flow);
 	} else if (proto == 'trojan') {
 		outbound.settings = {
-			servers: [
-				{
-					address: addr,
-					port: port,
-					password: trim(node.password || '')
-				}
-			]
+			address: addr,
+			port: port,
+			password: trim(node.password || '')
 		};
 	} else if (proto == 'shadowsocks') {
 		outbound.settings = {
-			servers: [
-				{
-					address: addr,
-					port: port,
-					method: node.ss_method || 'aes-256-gcm',
-					password: trim(node.password || '')
-				}
-			]
+			address: addr,
+			port: port,
+			method: node.ss_method || 'aes-256-gcm',
+			password: trim(node.password || '')
 		};
 	} else {
 		die(`Unsupported protocol: ${proto}\n`);
@@ -201,15 +178,20 @@ let socks_port = as_int(g.socks_port, 10808);
 let tproxy_port = as_int(g.tproxy_port, 10809);
 let outbound_mark = as_int(g.outbound_mark, 255);
 let enable_transparent = g.enable_transparent;
-let enable_tproxy = (enable_transparent == null || enable_transparent == '')
-	? as_bool(g.enable_tproxy, false)
-	: as_bool(enable_transparent, false);
 let proxy_mode = g.proxy_mode || 'tproxy';
-if (proxy_mode == 'none' || proxy_mode == 'off' || proxy_mode == 'disabled' || proxy_mode == '0')
+let enable_tproxy = false;
+if (proxy_mode == 'none' || proxy_mode == 'off' || proxy_mode == 'disabled' || proxy_mode == '0') {
 	enable_tproxy = false;
-else if (proxy_mode != 'tproxy' && proxy_mode != 'redirect')
+} else if (proxy_mode == 'tproxy' || proxy_mode == 'redirect') {
+	// Plan baseline: transparent proxy follows service/proxy_mode.
+	enable_tproxy = true;
+} else {
 	proxy_mode = 'tproxy';
-if (proxy_mode != 'tproxy' && proxy_mode != 'redirect') proxy_mode = 'tproxy';
+	enable_tproxy = true;
+}
+// Compat: keep parsing legacy field only for legacy-only configs where proxy_mode is absent.
+if ((g.proxy_mode == null || g.proxy_mode == '') && (enable_transparent != null && enable_transparent != ''))
+	enable_tproxy = as_bool(enable_transparent, false);
 let loglevel = g.loglevel || 'warning';
 let dns_foreign = trim(g.dns_foreign || '1.1.1.1');
 let dns_domestic = trim(g.dns_domestic || '223.5.5.5');

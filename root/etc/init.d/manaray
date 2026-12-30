@@ -115,14 +115,20 @@ start_service() {
 	config_get_bool enable_transparent global enable_transparent ""
 	config_get_bool enable_tproxy global enable_tproxy 0
 	config_get proxy_mode global proxy_mode "tproxy"
-	if [ -n "$enable_transparent" ]; then
-		enable_tproxy="$enable_transparent"
-	fi
 	case "$proxy_mode" in
-		none|off|disabled|0) enable_tproxy="0" ;;
-		tproxy|redirect) : ;;
-		*) proxy_mode="tproxy" ;;
+		none|off|disabled|0)
+			enable_tproxy="0"
+			;;
+		tproxy|redirect)
+			# Plan baseline: when service is enabled, transparent proxy follows proxy_mode.
+			enable_tproxy="1"
+			;;
+		*)
+			proxy_mode="tproxy"
+			enable_tproxy="1"
+			;;
 	esac
+	# Compat: old explicit enable_transparent is ignored when mode is valid (plan baseline).
 	config_get asset_dir global asset_dir "/usr/share/xray"
 
 	if [ "$enabled" != "1" ]; then

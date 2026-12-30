@@ -7,7 +7,9 @@
 					"status",
 					"logs",
 					"tail_log",
-					"test_proxy"
+					"test_proxy",
+					"geo_update_status",
+					"check_geo_update"
 				]
 			},
 			"uci": [ "manaray" ]
