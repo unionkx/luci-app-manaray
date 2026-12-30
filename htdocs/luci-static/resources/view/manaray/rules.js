@@ -88,9 +88,15 @@ return view.extend({
 		o.value('domain-list-community', 'domain-list-community');
 		o.default = 'xray-rules-dat';
 
-		o = s2.option(form.Flag, 'geo_auto_update', _('每周自动更新一次'));
+		o = s2.option(form.Flag, 'geo_auto_update', _('自动更新 Geo 数据'));
 		o.default = '0';
 		o.rmempty = false;
+
+		o = s2.option(form.ListValue, 'geo_auto_interval', _('更新频率'));
+		o.value('weekly', _('每周'));
+		o.value('daily', _('每天'));
+		o.default = 'weekly';
+		o.depends('geo_auto_update', '1');
 
 		function pollGeoUpdate(title, kind) {
 			ui.showModal(title, [E('p', { 'class': 'spinning' }, _('正在下载并更新，请稍候...'))]);

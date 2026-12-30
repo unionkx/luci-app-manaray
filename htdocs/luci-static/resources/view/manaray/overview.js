@@ -202,9 +202,11 @@ return view.extend({
 
 
 		o = s.option(form.Value, 'dns_foreign', _('国外 DNS'));
+		o.datatype = 'or(ip4addr,ip6addr,hostname)';
 		o.default = '1.1.1.1';
 
 		o = s.option(form.Value, 'dns_domestic', _('国内 DNS'));
+		o.datatype = 'or(ip4addr,ip6addr,hostname)';
 		o.default = '223.5.5.5';
 
 

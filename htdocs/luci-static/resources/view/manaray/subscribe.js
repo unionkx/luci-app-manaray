@@ -147,6 +147,11 @@ return view.extend({
 		o.rmempty = false;
 		o.placeholder = 'https://example.com/sub?token=...';
 		o.modalonly = false;
+		o.validate = function(section_id, value) {
+			if (!value || !value.match(/^https?:\/\//i))
+				return _('订阅地址必须以 http:// 或 https:// 开头。');
+			return true;
+		};
 
 		o = s.option(form.DummyValue, 'node_count', _('节点数'));
 		o.default = '0';
