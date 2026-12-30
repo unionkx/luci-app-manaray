@@ -51,29 +51,6 @@ return view.extend({
 			return name ? _('编辑节点') + ': ' + name : _('新增节点');
 		};
 
-		s.renderRowActions = function(section_id) {
-			var td = form.GridSection.prototype.renderRowActions.apply(this, arguments);
-			var isCurrent = (section_id === currentId);
-			var btn = E('button', {
-				'class': 'btn cbi-button ' + (isCurrent ? 'cbi-button-neutral' : 'cbi-button-apply'),
-				'disabled': isCurrent ? 'disabled' : null,
-				'style': 'margin-right:4px;',
-				'click': ui.createHandlerFn(this, function() {
-					return callSetCurrent(section_id).then(function(res) {
-						if (res && res.ok) {
-							return callServiceAction('reload').catch(function() { return null; }).then(function() {
-								ui.addNotification(null, E('p', {}, _('已切换当前节点并应用。')), 'info');
-								window.setTimeout(function() { window.location.reload(); }, 300);
-							});
-						}
-						ui.addNotification(null, E('p', {}, _('切换节点失败。')), 'error');
-					});
-				})
-			}, isCurrent ? _('使用中') : _('启用'));
-			td.insertBefore(btn, td.firstChild);
-			return td;
-		};
-
 		var o;
 
 		o = s.option(form.Value, 'name', _('备注'));
