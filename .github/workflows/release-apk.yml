@@ -21,6 +21,11 @@ on:
         required: false
         type: string
         default: ''
+      openwrt_ref:
+        description: 'OpenWrt 分支或标签（默认 openwrt-25.12，失败自动回退 main/HEAD）'
+        required: false
+        type: string
+        default: 'openwrt-25.12'
 
 permissions:
   contents: write
@@ -59,6 +64,8 @@ jobs:
     needs: static-check
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      INPUT_OPENWRT_REF: ${{ inputs.openwrt_ref || 'openwrt-25.12' }}
     outputs:
       apk_name: ${{ steps.collect.outputs.apk_name }}
     steps:
@@ -81,11 +88,21 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android || true
           df -h
 
-      - name: Clone OpenWrt 25.12 source from GitHub
+      - name: Clone OpenWrt source from GitHub
         timeout-minutes: 15
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch openwrt-25.12 --single-branch https://github.com/openwrt/openwrt.git "${GITHUB_WORKSPACE}/openwrt"
+          REPO_URL="https://github.com/openwrt/openwrt.git"
+          TARGET_REF="${INPUT_OPENWRT_REF:-openwrt-25.12}"
+          rm -rf "${GITHUB_WORKSPACE}/openwrt"
+          echo "Probing remote refs for ${REPO_URL}..."
+          git ls-remote --heads --tags "${REPO_URL}" | grep -E "25\.12|main|master" | head -n 30 || true
+          if git clone --depth 1 --branch "${TARGET_REF}" --single-branch "${REPO_URL}" "${GITHUB_WORKSPACE}/openwrt"; then
+            echo "Cloned ref: ${TARGET_REF}"
+          else
+            echo "Ref ${TARGET_REF} not found, falling back to default branch..."
+            git clone --depth 1 --single-branch "${REPO_URL}" "${GITHUB_WORKSPACE}/openwrt"
+          fi
           cd "${GITHUB_WORKSPACE}/openwrt"
           git rev-parse --short HEAD
 
@@ -95,8 +112,8 @@ jobs:
           set -euo pipefail
           cd "${GITHUB_WORKSPACE}/openwrt"
           sed -i -E 's|https?://git\.openwrt\.org/(openwrt/)?luci(\.git)?|https://github.com/openwrt/luci.git|g; s|https?://git\.openwrt\.org/(feed/)?packages(\.git)?|https://github.com/openwrt/packages.git|g' feeds.conf.default || true
-          ./scripts/feeds update base luci
-          ./scripts/feeds install -p base apk
+          ./scripts/feeds update base luci || ./scripts/feeds update -a
+          ./scripts/feeds install -p base apk || true
           ./scripts/feeds install -p luci luci-base
 
       - name: Prepare package source

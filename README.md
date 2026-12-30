@@ -90,3 +90,5 @@ apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
 - **全量复审与清理（v2.0.8）**：清理 `nodes.js` / `subscribe.js` 未使用辅助函数，补齐 `log.js` 样式注入、`tproxy.sh` 命令兜底与 `feeds.conf.default` 正则替换。
 
 - **安全默认与非侵入（v2.0.9）**：初始 `enabled=0`、`geo_auto_update=0`、`ipv6_proxy=0`，首次安装/重启不自动启用服务、不改写 `crontab`、不清理本机已有网络规则；`rules` 预填常用直连/代理/拦截基础列表。
+
+- **CI 容错与手动分支覆盖（v2.0.10）**：`release-apk.yml` 支持 `openwrt_ref` 输入，克隆失败自动回退默认分支，并增强 `feeds` 更新容错。
