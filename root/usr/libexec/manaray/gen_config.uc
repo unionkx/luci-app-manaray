@@ -207,8 +207,8 @@ let enable_tproxy = (enable_transparent == null || enable_transparent == '')
 let proxy_mode = g.proxy_mode || 'tproxy';
 if (proxy_mode == 'none' || proxy_mode == 'off' || proxy_mode == 'disabled' || proxy_mode == '0')
 	enable_tproxy = false;
-else if (proxy_mode == 'tproxy' || proxy_mode == 'redirect')
-	enable_tproxy = true;
+else if (proxy_mode != 'tproxy' && proxy_mode != 'redirect')
+	proxy_mode = 'tproxy';
 if (proxy_mode != 'tproxy' && proxy_mode != 'redirect') proxy_mode = 'tproxy';
 let loglevel = g.loglevel || 'warning';
 let dns_foreign = trim(g.dns_foreign || '1.1.1.1');

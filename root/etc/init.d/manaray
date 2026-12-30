@@ -120,7 +120,8 @@ start_service() {
 	fi
 	case "$proxy_mode" in
 		none|off|disabled|0) enable_tproxy="0" ;;
-		tproxy|redirect) enable_tproxy="1" ;;
+		tproxy|redirect) : ;;
+		*) proxy_mode="tproxy" ;;
 	esac
 	config_get asset_dir global asset_dir "/usr/share/xray"
 

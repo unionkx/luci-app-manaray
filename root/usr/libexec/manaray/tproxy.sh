@@ -70,7 +70,8 @@ load_opts() {
 	PROXY_MODE="$(uci -q get manaray.global.proxy_mode || echo tproxy)"
 	case "$PROXY_MODE" in
 		none|off|disabled|0) TPROXY_ENABLED="0" ;;
-		tproxy|redirect) TPROXY_ENABLED="1" ;;
+		tproxy|redirect) : ;;
+		*) PROXY_MODE="tproxy" ;;
 	esac
 	[ "$PROXY_MODE" = "redirect" ] && IPV6_PROXY="0"
 	validate_opts
