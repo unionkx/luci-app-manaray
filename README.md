@@ -94,3 +94,7 @@ apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
 - **CI 容错与手动分支覆盖（v2.0.10）**：`release-apk.yml` 支持 `openwrt_ref` 输入，克隆失败自动回退默认分支，并增强 `feeds` 更新容错。
 
 - **工作流 YAML 语法修复（v2.0.11）**：修正 `release-apk.yml` 中 `.config` heredoc 缩进与结束标记，消除 GitHub Actions 解析报错。
+
+- **构建缓存（v2.0.12）**：在 `release-apk.yml` 中接入 `actions/cache@v4`，缓存 `dl` 与 `staging_dir` 工具链目录，缩短后续编译耗时。
+
+- **缓存分层（v2.0.13）**：将 `release-apk.yml` 中的 `actions/cache@v4` 拆分为独立的 `dl` 与 `toolchain/staging_dir` 两个步骤，避免互相挤占与连带失效。

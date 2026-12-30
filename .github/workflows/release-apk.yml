@@ -88,6 +88,27 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android || true
           df -h
 
+      - name: Cache OpenWrt dl
+        uses: actions/cache@v4
+        with:
+          path: openwrt/dl
+          key: openwrt-dl-${{ runner.os }}-x86_64-${{ env.INPUT_OPENWRT_REF || 'openwrt-25.12' }}-${{ hashFiles('pkg-src/Makefile', 'pkg-src/.github/workflows/release-apk.yml') }}
+          restore-keys: |
+            openwrt-dl-${{ runner.os }}-x86_64-${{ env.INPUT_OPENWRT_REF || 'openwrt-25.12' }}-
+            openwrt-dl-${{ runner.os }}-x86_64-
+
+      - name: Cache OpenWrt toolchain & staging_dir
+        uses: actions/cache@v4
+        with:
+          path: |
+            openwrt/staging_dir/host
+            openwrt/staging_dir/hostpkg
+            openwrt/staging_dir/toolchain-*
+          key: openwrt-toolchain-${{ runner.os }}-x86_64-${{ env.INPUT_OPENWRT_REF || 'openwrt-25.12' }}-${{ hashFiles('pkg-src/Makefile', 'pkg-src/.github/workflows/release-apk.yml') }}
+          restore-keys: |
+            openwrt-toolchain-${{ runner.os }}-x86_64-${{ env.INPUT_OPENWRT_REF || 'openwrt-25.12' }}-
+            openwrt-toolchain-${{ runner.os }}-x86_64-
+
       - name: Clone OpenWrt source from GitHub
         timeout-minutes: 15
         run: |
