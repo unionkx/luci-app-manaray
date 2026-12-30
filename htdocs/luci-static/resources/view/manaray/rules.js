@@ -9,12 +9,23 @@ var callUpdateGeoIP = rpc.declare({ object: 'luci.manaray', method: 'update_geoi
 var callUpdateGeoSite = rpc.declare({ object: 'luci.manaray', method: 'update_geosite', expect: {} });
 var callCheckGeo = rpc.declare({ object: 'luci.manaray', method: 'check_geo_update', expect: {} });
 
+function ensureStyle() {
+	if (document.getElementById('manaray-common-style'))
+		return;
+	var link = document.createElement('link');
+	link.id = 'manaray-common-style';
+	link.rel = 'stylesheet';
+	link.href = L.resource('manaray/common.css');
+	document.head.appendChild(link);
+}
+
 return view.extend({
 	load: function() {
 		return uci.load('manaray');
 	},
 
 	render: function() {
+		ensureStyle();
 		var m = new form.Map('manaray', _('分流规则'),
 			_('配置 Xray 分流模式与自定义域名/IP 规则。私有地址始终直连。'));
 

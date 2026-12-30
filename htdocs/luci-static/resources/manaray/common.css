@@ -1,0 +1,65 @@
+/* ManaRay LuCI local layout tweaks (scoped). */
+
+/* 两列布局：用于 overview.js 的基本设置、rules.js 的路由策略 */
+#cbi-manaray-global > .cbi-section-node,
+#cbi-manaray-rules > .cbi-section-node {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 24px;
+}
+
+#cbi-manaray-global > .cbi-section-node > .cbi-value,
+#cbi-manaray-rules > .cbi-section-node > .cbi-value {
+  margin: 0;
+}
+
+#cbi-manaray-global .cbi-input-text,
+#cbi-manaray-global .cbi-input-select,
+#cbi-manaray-global .cbi-input-password,
+#cbi-manaray-rules .cbi-input-text,
+#cbi-manaray-rules .cbi-input-select,
+#cbi-manaray-rules .cbi-input-password,
+#cbi-manaray-rules textarea {
+  max-width: 320px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 900px) {
+  #cbi-manaray-global > .cbi-section-node,
+  #cbi-manaray-rules > .cbi-section-node {
+    grid-template-columns: 1fr;
+  }
+  #cbi-manaray-global .cbi-input-text,
+  #cbi-manaray-global .cbi-input-select,
+  #cbi-manaray-global .cbi-input-password,
+  #cbi-manaray-rules .cbi-input-text,
+  #cbi-manaray-rules .cbi-input-select,
+  #cbi-manaray-rules .cbi-input-password,
+  #cbi-manaray-rules textarea {
+    max-width: 100%;
+  }
+}
+
+/* 节点列表紧凑间距：用于 nodes.js */
+#cbi-manaray-node .cbi-section-table td,
+#cbi-manaray-node .cbi-section-table th {
+  padding: 5px 8px;
+}
+
+#cbi-manaray-node .cbi-section-table td[data-name="name"],
+#cbi-manaray-node .cbi-section-table td[data-name="address"] {
+  white-space: normal;
+  word-break: break-word;
+}
+
+#cbi-manaray-node .cbi-section-actions .cbi-button,
+#cbi-manaray-node .cbi-section-actions .btn {
+  padding: 3px 7px;
+  margin-right: 3px;
+}
+
+#cbi-manaray-node .cbi-section-table {
+  width: 100%;
+  table-layout: auto;
+}

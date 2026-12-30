@@ -9,6 +9,16 @@ var callLogs = rpc.declare({ object: 'luci.manaray', method: 'logs', params: ['l
 var callTestProxy = rpc.declare({ object: 'luci.manaray', method: 'test_proxy', expect: {} });
 var callServiceAction = rpc.declare({ object: 'luci.manaray', method: 'service_action', params: ['action'], expect: {} });
 
+function ensureStyle() {
+	if (document.getElementById('manaray-common-style'))
+		return;
+	var link = document.createElement('link');
+	link.id = 'manaray-common-style';
+	link.rel = 'stylesheet';
+	link.href = L.resource('manaray/common.css');
+	document.head.appendChild(link);
+}
+
 function renderDiag(st) {
 	return E('table', { 'class': 'table' }, [
 		E('tr', { 'class': 'tr' }, [
@@ -38,6 +48,7 @@ return view.extend({
 	},
 
 	render: function(data) {
+		ensureStyle();
 		var st = data[0] || {};
 		var logs = data[1] || {};
 		var activeTab = 'service_log';

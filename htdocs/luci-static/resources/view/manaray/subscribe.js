@@ -26,6 +26,16 @@ var callServiceAction = rpc.declare({
 	expect: {}
 });
 
+function ensureStyle() {
+	if (document.getElementById('manaray-common-style'))
+		return;
+	var link = document.createElement('link');
+	link.id = 'manaray-common-style';
+	link.rel = 'stylesheet';
+	link.href = L.resource('manaray/common.css');
+	document.head.appendChild(link);
+}
+
 function reloadServiceBestEffort() {
 	return callServiceAction('reload').catch(function() { return null; });
 }
@@ -47,6 +57,7 @@ return view.extend({
 	},
 
 	render: function() {
+		ensureStyle();
 		var m = new form.Map('manaray', _('订阅'),
 			_('支持从 Base64 或明文订阅导入 vmess://、vless://、trojan://、ss:// 节点链接（HTTP/HTTPS）。更新订阅时仅替换该订阅导入的节点，手动节点保留。'));
 

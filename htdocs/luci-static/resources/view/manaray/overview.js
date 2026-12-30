@@ -13,6 +13,16 @@ var callUpdateGeoIP = rpc.declare({ object: 'luci.manaray', method: 'update_geoi
 var callUpdateGeoSite = rpc.declare({ object: 'luci.manaray', method: 'update_geosite', expect: {} });
 var callCheckGeo = rpc.declare({ object: 'luci.manaray', method: 'check_geo_update', expect: {} });
 
+function ensureStyle() {
+	if (document.getElementById('manaray-common-style'))
+		return;
+	var link = document.createElement('link');
+	link.id = 'manaray-common-style';
+	link.rel = 'stylesheet';
+	link.href = L.resource('manaray/common.css');
+	document.head.appendChild(link);
+}
+
 function badge(ok, yesText, noText) {
 	return E('span', {
 		'class': 'label ' + (ok ? 'success' : 'danger'),
@@ -22,19 +32,19 @@ function badge(ok, yesText, noText) {
 
 function renderStatusContent(st) {
 	if (!st || typeof st !== 'object') return E('em', {}, _('加载中...'));
-	return E('table', { 'class': 'table' }, [
+	return E('table', { 'class': 'table', 'style': 'table-layout:fixed;width:100%;' }, [
 		E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left', 'width': '25%' }, _('Xray Core')),
-			E('td', { 'class': 'td left' }, [
+			E('td', { 'class': 'td left', 'style': 'word-break:break-word;overflow-wrap:anywhere;' }, [
 				badge(st.running, _('运行中') + (st.pid ? ' (PID ' + st.pid + ')' : ''), _('已停止')),
 				'  ',
-				E('span', { 'style': 'opacity:.8;font-size:12px;' }, st.xray_version || ''),
-				st.xray_bin ? E('div', { 'style': 'color:#888;font-size:11px;margin-top:2px;' }, _('二进制') + ': ' + st.xray_bin) : ''
+				E('span', { 'style': 'opacity:.8;font-size:12px;word-break:break-word;overflow-wrap:anywhere;' }, st.xray_version || ''),
+				st.xray_bin ? E('div', { 'style': 'opacity:.75;font-size:11px;margin-top:2px;word-break:break-all;overflow-wrap:anywhere;' }, _('二进制') + ': ' + st.xray_bin) : ''
 			])
 		]),
 		E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left' }, _('透明代理')),
-			E('td', { 'class': 'td left' }, [
+			E('td', { 'class': 'td left', 'style': 'word-break:break-word;overflow-wrap:anywhere;' }, [
 				badge(st.tproxy_active, _('已启用'), _('未启用')),
 				'  ',
 				E('span', { 'style': 'opacity:.8;font-size:12px;' },
@@ -45,16 +55,16 @@ function renderStatusContent(st) {
 		]),
 		E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left' }, _('当前节点')),
-			E('td', { 'class': 'td left' }, st.current_node_name ? st.current_node_name : E('em', {}, _('未选择')))
+			E('td', { 'class': 'td left', 'style': 'word-break:break-word;overflow-wrap:anywhere;' }, st.current_node_name ? st.current_node_name : E('em', {}, _('未选择')))
 		]),
 		E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left' }, _('规则数据')),
-			E('td', { 'class': 'td left' }, [
+			E('td', { 'class': 'td left', 'style': 'word-break:break-word;overflow-wrap:anywhere;' }, [
 				badge(st.has_geosite, 'geosite.dat OK', 'geosite.dat Missing'),
 				' ',
 				badge(st.has_geoip, 'geoip.dat OK', 'geoip.dat Missing'),
 				'  ',
-				E('span', { 'style': 'color:#666;font-size:12px;' }, _('节点数：') + ' ' + (st.node_count || 0) + ' · ' + (st.asset_dir || ''))
+				E('span', { 'style': 'opacity:.8;font-size:12px;word-break:break-word;overflow-wrap:anywhere;' }, _('节点数：') + ' ' + (st.node_count || 0) + ' · ' + (st.asset_dir || ''))
 			])
 		])
 	]);
@@ -66,10 +76,11 @@ return view.extend({
 	},
 
 	render: function(data) {
+		ensureStyle();
 		var status = data[1] || {};
 		var m = new form.Map('manaray', _('ManaRay'), _('用于 OpenWrt 25.12 的轻量 Xray 管理插件，支持透明代理和分流规则。'));
 
-		var statusBox = E('div', { 'id': 'manaray-status-box', 'class': 'cbi-section' }, [
+		var statusBox = E('div', { 'id': 'manaray-status-box', 'class': 'cbi-section', 'style': 'overflow-x:hidden;' }, [
 			E('div', { 'class': 'alert-message warning', 'style': 'margin-bottom:10px;' },
 				_('使用 TPROXY 透明代理时，请在防火墙中关闭软件/硬件 Flow Offloading；REDIRECT 模式仅适用于 TCP，不承诺 UDP/IPv6 能力。')),
 			E('h3', {}, _('服务状态')),

@@ -119,17 +119,15 @@ function build_proxy_outbound(node, outbound_mark) {
 
 	if (proto == 'vmess') {
 		outbound.settings = {
-			vnext: [
+			// Flat settings format (compatible with Xray 25.10.15+; required by 26.12.22+)
+			// User info directly in settings, not nested under vnext[]
+			address: addr,
+			port: port,
+			users: [
 				{
-					address: addr,
-					port: port,
-					users: [
-						{
-							id: trim(node.uuid || ''),
-							alterId: as_int(node.alter_id, 0),
-							security: node.security_method || 'auto'
-						}
-					]
+					id: trim(node.uuid || ''),
+					alterId: as_int(node.alter_id, 0),
+					security: node.security_method || 'auto'
 				}
 			]
 		};
@@ -142,34 +140,28 @@ function build_proxy_outbound(node, outbound_mark) {
 			user.flow = trim(node.flow);
 		}
 		outbound.settings = {
-			vnext: [
-				{
-					address: addr,
-					port: port,
-					users: [ user ]
-				}
-			]
+			// Flat settings format (compatible with Xray 25.10.15+; required by 26.12.22+)
+			// User info directly in settings, not nested under vnext[]
+			address: addr,
+			port: port,
+			users: [ user ]
 		};
 	} else if (proto == 'trojan') {
 		outbound.settings = {
-			servers: [
-				{
-					address: addr,
-					port: port,
-					password: trim(node.password || '')
-				}
-			]
+			// Flat settings format (compatible with Xray 25.10.15+; required by 26.12.22+)
+			// Server info directly in settings, not nested under servers[]
+			address: addr,
+			port: port,
+			password: trim(node.password || '')
 		};
 	} else if (proto == 'shadowsocks') {
 		outbound.settings = {
-			servers: [
-				{
-					address: addr,
-					port: port,
-					method: node.ss_method || 'aes-256-gcm',
-					password: trim(node.password || '')
-				}
-			]
+			// Flat settings format (compatible with Xray 25.10.15+; required by 26.12.22+)
+			// Server info directly in settings, not nested under servers[]
+			address: addr,
+			port: port,
+			method: node.ss_method || 'aes-256-gcm',
+			password: trim(node.password || '')
 		};
 	} else {
 		die(`Unsupported protocol: ${proto}\n`);
