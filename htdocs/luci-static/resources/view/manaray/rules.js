@@ -27,14 +27,14 @@ return view.extend({
 	render: function() {
 		ensureStyle();
 		var m = new form.Map('manaray', _('分流规则'),
-			_('配置 Xray 分流模式与自定义域名/IP 规则。私有地址始终直连。'));
+			_('配置路由分流模式与自定义域名/IP 规则列表。'));
 
 		var o;
 
-		var s2 = m.section(form.NamedSection, 'rules', 'rules', _('分流规则'));
+		var s2 = m.section(form.NamedSection, 'rules', 'rules', _('路由策略'));
 		s2.anonymous = true;
 
-		o = s2.option(form.ListValue, 'mode', _('分流规则'));
+		o = s2.option(form.ListValue, 'mode', _('分流模式'));
 		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
 		o.value('gfw', _('GFWList 模式'));
 		o.value('global', _('全局代理模式'));
