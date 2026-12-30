@@ -96,7 +96,14 @@ function build_stream_settings(node, outbound_mark) {
 		let tls_obj = {
 			allowInsecure: to_bool(node.tls_insecure)
 		};
-		let sni = node.tls_sni ?? node.address ?? '';
+		let sni = trim(string(node.tls_sni ?? ''));
+		if (sni === '') {
+			let addr = trim(string(node.address ?? ''));
+			let is_ipv4 = match(addr, /^[0-9]+(\.[0-9]+){3}$/) != null;
+			let is_ipv6 = index(addr, ':') >= 0;
+			if (addr !== '' && !is_ipv4 && !is_ipv6)
+				sni = addr;
+		}
 		if (sni !== '')
 			tls_obj.serverName = sni;
 		if (node.tls_fp != null && node.tls_fp !== '')
@@ -312,6 +319,8 @@ function main() {
 	let outbound_mark = to_int(g.outbound_mark, 255);
 	let proxy_mode = lc(g.proxy_mode ?? 'tproxy');
 	let loglevel = lc(g.loglevel ?? 'warning');
+	if (loglevel !== 'debug' && loglevel !== 'info' && loglevel !== 'warning' && loglevel !== 'error' && loglevel !== 'none')
+		loglevel = 'warning';
 
 	if (!is_valid_port(socks_port) || !is_valid_port(tproxy_port)) {
 		write_err('SOCKS5 或透明代理端口配置无效');
@@ -401,6 +410,8 @@ function main() {
 	}
 
 	if (!fs.rename(TMP_CONFIG_PATH, CONFIG_PATH)) {
+		if (fs.stat(TMP_CONFIG_PATH))
+			fs.unlink(TMP_CONFIG_PATH);
 		write_err(`无法原子替换正式配置文件: ${CONFIG_PATH}`);
 		return 1;
 	}

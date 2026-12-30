@@ -36,6 +36,9 @@ function is_http_url(url) {
 		return false;
 	if (index(s, '@') >= 0)
 		return false;
+	let lower = lc(s);
+	if (match(lower, /^https?:\/\/(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|\[::1\]|\[fc|\[fd|\[fe80:)/) != null)
+		return false;
 	return true;
 }
 
@@ -254,7 +257,7 @@ function parse_vless_or_trojan(line, proto) {
 		tls_insecure: (q.allowinsecure === '1' || lc(q.allowinsecure) === 'true') ? '1' : '0',
 		reality_pbk: q.pbk || '',
 		reality_sid: q.sid || '',
-		reality_spx: q.spx || '/'
+		reality_spx: q.spx || ''
 	};
 
 	if (proto === 'vless') {
@@ -395,19 +398,46 @@ function now_timestamp() {
 }
 
 function update_one_sub(cursor, sub_id, sub_cfg) {
+	fs.mkdir(RUNTIME_DIR, 0o755);
+	let safe_id = replace(string(sub_id), /[^A-Za-z0-9_-]/g, '_');
+	if (safe_id === '') safe_id = 'default';
+	let lock_dir = `${RUNTIME_DIR}/sub_lock_${safe_id}`;
+	let locked = false;
+	for (let i = 0; i < 30; i++) {
+		if (fs.mkdir(lock_dir, 0o700)) {
+			locked = true;
+			break;
+		}
+		let st = fs.stat(lock_dir);
+		if (st && st.mtime && (time() - st.mtime) > 300) {
+			fs.rmdir(lock_dir);
+			if (fs.mkdir(lock_dir, 0o700)) {
+				locked = true;
+				break;
+			}
+		}
+		system('sleep 1');
+	}
+	if (!locked)
+		return { ok: false, err: `订阅 ${sub_id} 正在更新中，请稍后重试` };
+
 	let enabled = string(sub_cfg.enabled ?? '1');
 	let url = trim(string(sub_cfg.url ?? ''));
 	if (enabled === '0')
+		fs.rmdir(lock_dir);
 		return { ok: false, err: `订阅 ${sub_id} 已禁用` };
 	if (!is_http_url(url))
+		fs.rmdir(lock_dir);
 		return { ok: false, err: `订阅 ${sub_id} 地址无效（仅允许 http/https）` };
 
 	let fetched = fetch_subscription(url, sub_id);
 	if (!fetched.ok)
+		fs.rmdir(lock_dir);
 		return { ok: false, err: fetched.err };
 
 	let parsed = parse_nodes(fetched.content);
 	if (length(parsed) === 0)
+		fs.rmdir(lock_dir);
 		return { ok: false, err: '未解析出有效节点，已保留原有节点' };
 
 	let old_nodes = [];
@@ -438,6 +468,7 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 	cursor.commit(NAME);
 
 	system(sprintf('logger -t manaray-sub %s', shell_quote(`订阅 ${sub_id} 更新成功，导入 ${imported} 个节点`)));
+	fs.rmdir(lock_dir);
 	return { ok: true, count: imported, updated: ts };
 }
 

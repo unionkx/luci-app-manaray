@@ -23,13 +23,28 @@ load_cfg() {
 	[ -z "$OUTBOUND_MARK" ] && OUTBOUND_MARK="255"
 }
 
+validate_cfg() {
+	case "$TPROXY_PORT" in ''|*[!0-9]*) TPROXY_PORT="10809" ;; esac
+	if [ "$TPROXY_PORT" -lt 1 ] || [ "$TPROXY_PORT" -gt 65535 ]; then TPROXY_PORT="10809"; fi
+	case "$ROUTE_TABLE" in ''|*[!0-9A-Za-z_-]*) ROUTE_TABLE="100" ;; esac
+	case "$OUTBOUND_MARK" in ''|*[!0-9xXa-fA-F]*) OUTBOUND_MARK="255" ;; esac
+	case "$TPROXY_MARK" in ''|*[!0-9xXa-fA-F]*) TPROXY_MARK="0x1" ;; esac
+	case "$LAN_IFNAME" in ''|*[!0-9A-Za-z_.-]*) LAN_IFNAME="br-lan" ;; esac
+	command -v nft >/dev/null 2>&1 || {
+		echo "nft not found" >&2
+		return 1
+	}
+	return 0
+}
+
 cleanup_rules() {
-	command -v ip >/dev/null 2>&1 || return 0
-	nft delete table $NFT_TABLE >/dev/null 2>&1 || true
-	while ip rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" >/dev/null 2>&1; do :; done
-	ip route del local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || true
-	while ip -6 rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" >/dev/null 2>&1; do :; done
-	ip -6 route del local ::/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || true
+	command -v nft >/dev/null 2>&1 && nft delete table $NFT_TABLE >/dev/null 2>&1 || true
+	if command -v ip >/dev/null 2>&1; then
+		while ip rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" >/dev/null 2>&1; do :; done
+		ip route del local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || true
+		while ip -6 rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" >/dev/null 2>&1; do :; done
+		ip -6 route del local ::/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || true
+	fi
 	rm -f "$NFT_FILE" "$STATE_FILE"
 }
 
@@ -37,12 +52,13 @@ setup_tproxy() {
 	mkdir -p "$RUNTIME_DIR"
 	cleanup_rules
 
-	ip rule add fwmark "$TPROXY_MARK" table "$ROUTE_TABLE"
-	ip route add local 0.0.0.0/0 dev lo table "$ROUTE_TABLE"
+	validate_cfg || return 1
+	ip rule replace fwmark "$TPROXY_MARK" table "$ROUTE_TABLE"
+	ip route replace local 0.0.0.0/0 dev lo table "$ROUTE_TABLE"
 
 	if [ "$IPV6_PROXY" = "1" ]; then
-		ip -6 rule add fwmark "$TPROXY_MARK" table "$ROUTE_TABLE"
-		ip -6 route add local ::/0 dev lo table "$ROUTE_TABLE"
+		ip -6 rule replace fwmark "$TPROXY_MARK" table "$ROUTE_TABLE"
+		ip -6 route replace local ::/0 dev lo table "$ROUTE_TABLE"
 	fi
 
 	cat > "$NFT_FILE" <<EOF
@@ -83,7 +99,6 @@ EOF
 	cat >> "$NFT_FILE" <<EOF
 	}
 }
-EOF
 
 	nft -f "$NFT_FILE" || {
 		cleanup_rules
@@ -93,6 +108,7 @@ EOF
 }
 
 setup_redirect() {
+	validate_cfg || return 1
 	mkdir -p "$RUNTIME_DIR"
 	cleanup_rules
 
