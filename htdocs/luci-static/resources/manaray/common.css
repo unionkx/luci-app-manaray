@@ -73,17 +73,25 @@
   padding-left: 0 !important;
 }
 
-/* 规则输入框：固定小尺寸（不影响分流模式/更新源） */
+/* 规则输入框：固定尺寸（不影响分流模式/更新源） */
 #cbi-manaray-rules .cbi-value:not([data-name="mode"]):not([data-name="geo_source"]) .cbi-input-text,
 #cbi-manaray-rules .cbi-value:not([data-name="mode"]):not([data-name="geo_source"]) .cbi-input-select,
 #cbi-manaray-rules .cbi-value:not([data-name="mode"]):not([data-name="geo_source"]) .cbi-input-password,
-#cbi-manaray-rules .cbi-value:not([data-name="mode"]):not([data-name="geo_source"]) textarea,
 #cbi-manaray-rules .cbi-value:not([data-name="mode"]):not([data-name="geo_source"]) .cbi-dynlist input {
   width: 81px !important;
   min-width: 81px !important;
   max-width: 81px !important;
   min-height: 34px !important;
   height: 34px !important;
+  box-sizing: border-box !important;
+  resize: none !important;
+}
+#cbi-manaray-rules .cbi-value:not([data-name="mode"]):not([data-name="geo_source"]) textarea {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 260px !important;
+  min-height: 72px !important;
+  height: 72px !important;
   box-sizing: border-box !important;
   resize: none !important;
 }

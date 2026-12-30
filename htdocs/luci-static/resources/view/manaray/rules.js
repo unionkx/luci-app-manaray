@@ -35,20 +35,41 @@ return view.extend({
 		var s2 = m.section(form.NamedSection, 'rules', 'rules', _('路由策略'));
 		s2.anonymous = true;
 
-		o = s2.option(form.DynamicList, 'direct_domain', _('直连域名'),
-			_('示例：domain:example.cn、geosite:apple、full:www.example.com'));
+		function listValue(name, title, desc, rows) {
+			var opt = s2.option(form.TextValue, name, title, desc);
+			opt.rows = rows || 4;
+			opt.wrap = 'off';
+			opt.cfgvalue = function(section_id) {
+				var v = uci.get('manaray', section_id, name);
+				if (Array.isArray(v)) return v.filter(function(x){ return x && String(x).trim(); }).join('\n');
+				if (v == null) return '';
+				return String(v).split(/[\r\n,]+/).map(function(s){ return s.trim(); }).filter(Boolean).join('\n');
+			};
+			opt.write = function(section_id, formvalue) {
+				var vals = String(formvalue || '').split(/[\r\n,]+/).map(function(s){ return s.trim(); }).filter(Boolean);
+				if (vals.length)
+					uci.set('manaray', section_id, name, vals);
+				else
+					uci.unset('manaray', section_id, name);
+			};
+			return opt;
+		}
 
-		o = s2.option(form.DynamicList, 'direct_ip', _('直连 IP / CIDR'),
-			_('示例：1.2.3.4/32、10.0.0.0/8、geoip:cn'));
+		o = listValue('direct_domain', _('直连域名'),
+			_('每行一个，示例：domain:example.cn、geosite:apple、full:www.example.com'), 3);
 
-		o = s2.option(form.DynamicList, 'proxy_domain', _('代理域名'),
-			_('示例：domain:google.com、geosite:openai'));
+		o = listValue('direct_ip', _('直连 IP / CIDR'),
+			_('每行一个，示例：1.2.3.4/32、10.0.0.0/8、geoip:cn'), 3);
 
-		o = s2.option(form.DynamicList, 'proxy_ip', _('代理 IP / CIDR'),
-			_('示例：8.8.8.8/32、1.1.1.1/32'));
+		o = listValue('proxy_domain', _('代理域名'),
+			_('每行一个，示例：geosite:google、geosite:github'), 3);
 
-		o = s2.option(form.DynamicList, 'block_domain', _('拦截域名'),
-			_('示例：geosite:category-ads-all'));
+		o = listValue('proxy_ip', _('代理 IP / CIDR'),
+			_('每行一个，示例：geoip:telegram'), 3);
+
+		o = listValue('block_domain', _('拦截域名'),
+			_('每行一个，示例：geosite:category-ads-all'), 3);
+
 
 		o = s2.option(form.DummyValue, '_geoip_path', _('GeoIP 路径'));
 		o.cfgvalue = function() {
