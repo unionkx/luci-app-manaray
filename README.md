@@ -92,3 +92,5 @@ apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
 - **安全默认与非侵入（v2.0.9）**：初始 `enabled=0`、`geo_auto_update=0`、`ipv6_proxy=0`，首次安装/重启不自动启用服务、不改写 `crontab`、不清理本机已有网络规则；`rules` 预填常用直连/代理/拦截基础列表。
 
 - **CI 容错与手动分支覆盖（v2.0.10）**：`release-apk.yml` 支持 `openwrt_ref` 输入，克隆失败自动回退默认分支，并增强 `feeds` 更新容错。
+
+- **工作流 YAML 语法修复（v2.0.11）**：修正 `release-apk.yml` 中 `.config` heredoc 缩进与结束标记，消除 GitHub Actions 解析报错。

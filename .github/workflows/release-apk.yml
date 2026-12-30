@@ -131,14 +131,14 @@ jobs:
         run: |
           set -euo pipefail
           cd "${GITHUB_WORKSPACE}/openwrt"
-          cat > .config <<EOF
-CONFIG_TARGET_x86=y
-CONFIG_TARGET_x86_64=y
-CONFIG_TARGET_x86_64_DEVICE_generic=y
-CONFIG_PACKAGE_${PKG_NAME}=m
-CONFIG_PACKAGE_lucihttp-lua=n
-CONFIG_PACKAGE_luci-lua-runtime=n
-EOF
+          cat <<'EOF' > .config
+          CONFIG_TARGET_x86=y
+          CONFIG_TARGET_x86_64=y
+          CONFIG_TARGET_x86_64_DEVICE_generic=y
+          CONFIG_PACKAGE_luci-app-manaray=m
+          CONFIG_PACKAGE_lucihttp-lua=n
+          CONFIG_PACKAGE_luci-lua-runtime=n
+          EOF
           make defconfig
           sed -i '/CONFIG_PACKAGE_lucihttp-lua/d;/CONFIG_PACKAGE_luci-lua-runtime/d' .config
           make defconfig
