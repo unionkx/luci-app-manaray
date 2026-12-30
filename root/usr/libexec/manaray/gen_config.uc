@@ -10,7 +10,7 @@ const TMP_CONFIG_PATH = `${RUNTIME_DIR}/config.json.tmp`;
 const GEN_ERR_PATH = `${RUNTIME_DIR}/gen.err`;
 
 function write_err(msg) {
-	fs.mkdir(RUNTIME_DIR);
+	fs.mkdir(RUNTIME_DIR, 0o755);
 	fs.writefile(GEN_ERR_PATH, `${msg}\n`);
 	warn(`manaray-gen: ${msg}\n`);
 }
@@ -378,7 +378,7 @@ function main() {
 		routing: build_routing(rules_cfg)
 	};
 
-	fs.mkdir(RUNTIME_DIR);
+	fs.mkdir(RUNTIME_DIR, 0o755);
 	if (!fs.writefile(TMP_CONFIG_PATH, sprintf('%.2J\n', config))) {
 		write_err(`无法写入临时配置文件: ${TMP_CONFIG_PATH}`);
 		return 1;

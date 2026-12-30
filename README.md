@@ -76,3 +76,9 @@ apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
 - 使用 `tproxy` 时，请在防火墙中关闭软件/硬件 Flow Offloading，避免绕过 nftables 钩子。
 - 配置生成先写入 `/var/etc/manaray/config.json.tmp` 并通过 `xray run -test` 后原子替换；失败时保留旧配置并写入 `/var/etc/manaray/gen.err`。
 - 若需彻底清理透明代理残留，执行 `/usr/libexec/manaray/tproxy.sh stop`。
+
+## 精修说明（v2.0.5）
+
+- `overview.js` 增加轮询并发保护（`pollBusy`），避免弱网或 RPC 慢时请求堆积。
+- `rules.js` 增加 `geo_source` 切换联动，实时禁用/启用「更新 GeoIP」按钮。
+- `rpcd/ucode/manaray` 封装 `safe_commit()` 统一检查 UCI 提交结果。

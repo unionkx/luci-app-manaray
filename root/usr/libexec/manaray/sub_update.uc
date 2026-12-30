@@ -348,7 +348,7 @@ function parse_nodes(raw_text) {
 }
 
 function fetch_subscription(url, sub_id) {
-	fs.mkdir(RUNTIME_DIR);
+	fs.mkdir(RUNTIME_DIR, 0o755);
 	let tmp_file = `${RUNTIME_DIR}/sub_${sub_id}.tmp`;
 	let cmd = '';
 
@@ -384,7 +384,7 @@ function fetch_subscription(url, sub_id) {
 
 function now_timestamp() {
 	let tmp = `${RUNTIME_DIR}/ts.tmp`;
-	fs.mkdir(RUNTIME_DIR);
+	fs.mkdir(RUNTIME_DIR, 0o755);
 	let rc = system(`date "+%Y-%m-%d %H:%M" >${shell_quote(tmp)} 2>/dev/null`);
 	let ts = '';
 	if (rc === 0 && fs.stat(tmp))

@@ -83,7 +83,7 @@ function tail_text(text, max_lines) {
 
 function exec_capture(cmd) {
 	let tmp_out = `${RUNTIME_DIR}/rpc_cmd.out`;
-	fs.mkdir(RUNTIME_DIR);
+	fs.mkdir(RUNTIME_DIR, 0o755);
 	let full = sprintf('%s >%s 2>&1', cmd, shell_quote(tmp_out));
 	let code = system(full);
 	let output = read_file_safe(tmp_out);
@@ -163,6 +163,13 @@ function normalize_sub_result(sub_id, raw_code, raw_output, cursor) {
 		updated: updated,
 		message: msg
 	};
+}
+
+function safe_commit(cursor) {
+	let ok = safe_commit(cursor);
+	if (!ok)
+		warn('manaray-rpc: uci commit failed\n');
+	return ok;
 }
 
 function trigger_reload_best_effort() {
@@ -262,7 +269,7 @@ const methods = {
 			let res = exec_capture(cmd);
 			let ts = trim(exec_capture('date "+%Y-%m-%d %H:%M:%S"').output);
 			let log_line = sprintf('[%s] test_proxy rc=%d out=%s\n', ts, res.code, res.output);
-			fs.mkdir(RUNTIME_DIR);
+			fs.mkdir(RUNTIME_DIR, 0o755);
 			fs.writefile(TEST_LOG_FILE, log_line);
 
 			if (res.code !== 0) {
@@ -373,7 +380,7 @@ const methods = {
 			}
 
 			cursor.set(NAME, 'global', 'current_node', node_id);
-			cursor.commit(NAME);
+			safe_commit(cursor);
 
 			trigger_reload_best_effort();
 			return {
@@ -446,7 +453,7 @@ const methods = {
 			}
 
 			cursor.set(NAME, sub_id, 'node_count', '0');
-			cursor.commit(NAME);
+			safe_commit(cursor);
 
 			trigger_reload_best_effort();
 			return {

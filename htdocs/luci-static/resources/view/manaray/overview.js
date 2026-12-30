@@ -25,6 +25,8 @@ var callServiceAction = rpc.declare({
 	expect: {}
 });
 
+var pollBusy = false;
+
 var callSetCurrentNode = rpc.declare({
 	object: 'luci.manaray',
 	method: 'set_current_node',
@@ -186,12 +188,17 @@ return view.extend({
 
 	refreshStatus: function() {
 		var self = this;
+		if (pollBusy)
+			return Promise.resolve();
+		pollBusy = true;
 		return callStatus().then(function(st) {
 			var container = document.getElementById('manaray-status-section');
 			if (!container || !container.parentNode)
 				return;
 			var fresh = self.renderStatusCard(st || {});
 			container.parentNode.replaceChild(fresh, container);
+		}).finally(function() {
+			pollBusy = false;
 		});
 	},
 
@@ -221,9 +228,6 @@ return view.extend({
 		});
 		o.write = function(section_id, value) {
 			uci.set('manaray', section_id, 'current_node', value || '');
-			return callSetCurrentNode(value || '').then(function() {
-				return self.refreshStatus();
-			});
 		};
 
 		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'),

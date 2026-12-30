@@ -48,13 +48,15 @@ return view.extend({
 		var m = new form.Map('manaray', _('分流规则'),
 			_('配置路由分流模式、自定义域名/IP 列表以及 GeoIP / GeoSite 规则数据更新。'));
 
-		var s = m.section(form.NamedSection, 'rules', 'rules', _('路由策略'));
+		var s = m.section(form.NamedSection, 'rules', 'rules', _('分流与 Geo 规则'));
 		s.anonymous = true;
 		s.addremove = false;
+		s.tab('routing', _('路由策略'));
+		s.tab('geo', _('Geo 数据更新'));
 
 		var o;
 
-		o = s.option(form.ListValue, 'mode', _('分流模式'));
+		o = s.taboption('routing', form.ListValue, 'mode', _('分流模式'));
 		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
 		o.value('gfw', _('GFWList 模式'));
 		o.value('global', _('全局代理模式'));
@@ -62,7 +64,7 @@ return view.extend({
 		o.rmempty = false;
 
 		function addRuleListOption(name, label, placeholder) {
-			var opt = s.option(form.TextValue, name, label);
+			var opt = s.taboption('routing', form.TextValue, name, label);
 			opt.rows = 4;
 			opt.placeholder = placeholder;
 			opt.cfgvalue = function(section_id) {
@@ -86,22 +88,18 @@ return view.extend({
 		addRuleListOption('proxy_ip', _('代理 IP / CIDR'), 'geoip:telegram');
 		addRuleListOption('block_domain', _('拦截域名'), 'geosite:category-ads-all');
 
-		var g = m.section(form.NamedSection, 'rules', 'rules', _('Geo 数据更新'));
-		g.anonymous = true;
-		g.addremove = false;
-
-		o = g.option(form.ListValue, 'geo_source', _('更新源'),
+		o = s.taboption('geo', form.ListValue, 'geo_source', _('更新源'),
 			_('domain-list-community 仅提供 GeoSite（dlc.dat），GeoIP 仍需使用 xray-rules-dat。'));
 		o.value('xray-rules-dat', 'Xray-rules-dat');
 		o.value('domain-list-community', 'domain-list-community（仅 GeoSite）');
 		o.default = 'xray-rules-dat';
 		o.rmempty = false;
 
-		o = g.option(form.Flag, 'geo_auto_update', _('启用自动更新'));
+		o = s.taboption('geo', form.Flag, 'geo_auto_update', _('启用自动更新'));
 		o.default = '0';
 		o.rmempty = false;
 
-		o = g.option(form.ListValue, 'geo_auto_interval', _('更新周期'));
+		o = s.taboption('geo', form.ListValue, 'geo_auto_interval', _('更新周期'));
 		o.value('weekly', _('每周一次'));
 		o.value('daily', _('每天一次'));
 		o.default = 'weekly';
@@ -171,6 +169,14 @@ return view.extend({
 		]);
 
 		return m.render().then(function(mapEl) {
+			var srcSelect = mapEl.querySelector('select[id*="geo_source"]');
+			if (srcSelect) {
+				var syncGeoIPBtn = function() {
+					ipBtn.disabled = (srcSelect.value === 'domain-list-community');
+				};
+				srcSelect.addEventListener('change', syncGeoIPBtn);
+				syncGeoIPBtn();
+			}
 		var cssLink = document.querySelector('link[data-manaray-css="1"]');
 		if (!cssLink) {
 			cssLink = E('link', {

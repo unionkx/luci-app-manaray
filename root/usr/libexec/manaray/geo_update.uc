@@ -78,8 +78,8 @@ function update_one(kind, source, asset_dir) {
 		};
 	}
 
-	fs.mkdir(RUNTIME_DIR);
-	fs.mkdir(asset_dir);
+	fs.mkdir(RUNTIME_DIR, 0o755);
+	fs.mkdir(asset_dir, 0o755);
 
 	let url = src_map[kind];
 	let filename = (kind === 'geoip') ? 'geoip.dat' : 'geosite.dat';

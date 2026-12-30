@@ -12,6 +12,10 @@ var callSetCurrentNode = rpc.declare({
 	expect: {}
 });
 
+function reloadPage() {
+		return window.location.reload();
+	}
+
 return view.extend({
 	load: function() {
 		return uci.load('manaray');
@@ -217,6 +221,15 @@ return view.extend({
 		};
 
 		return m.render().then(function(el) {
+		var cssLink = document.querySelector('link[data-manaray-css="1"]');
+		if (!cssLink) {
+			cssLink = E('link', {
+				'rel': 'stylesheet',
+				'href': L.resource('manaray/common.css'),
+				'data-manaray-css': '1'
+			});
+			document.head.appendChild(cssLink);
+		}
 			return E('div', { 'class': 'manaray-nodes-wrap' }, [ el ]);
 		});
 	}
