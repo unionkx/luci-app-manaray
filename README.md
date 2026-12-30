@@ -100,3 +100,7 @@ apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
 - **缓存分层（v2.0.13）**：将 `release-apk.yml` 中的 `actions/cache@v4` 拆分为独立的 `dl` 与 `toolchain/staging_dir` 两个步骤，避免互相挤占与连带失效。
 
 - **锁定 x86_64 目标（v2.0.14）**：工作流与产物命名明确锁定 `x86_64`（`CONFIG_TARGET_x86_64=y`、`CONFIG_USE_APK=y`），确保编译链路与 APK 包针对 x86_64 平台。
+
+- **补齐内核准备与编译（v2.0.15）**：在 `release-apk.yml` 的 `Build APK package` 之前加入 `target/linux/prepare` 与 `target/linux/compile`，解决 `linux-6.12.x/.config` 与 `modules.builtin` 缺失导致的构建中断。
+
+- **升级 GitHub Actions（v2.0.16）**：将工作流中的 `actions/checkout` 升至 `v6`、`actions/cache` 升至 `v5`、`actions/upload-artifact` 升至 `v7`，全面适配 Node.js 24 运行时并消除弃用警告。

@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Check shell scripts syntax
         run: |
@@ -70,7 +70,7 @@ jobs:
       apk_name: ${{ steps.collect.outputs.apk_name }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           path: pkg-src
 
@@ -89,7 +89,7 @@ jobs:
           df -h
 
       - name: Cache OpenWrt dl
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: openwrt/dl
           key: openwrt-dl-${{ runner.os }}-x86_64-${{ env.INPUT_OPENWRT_REF || 'openwrt-25.12' }}-${{ hashFiles('pkg-src/Makefile', 'pkg-src/.github/workflows/release-apk.yml') }}
@@ -98,7 +98,7 @@ jobs:
             openwrt-dl-${{ runner.os }}-x86_64-
 
       - name: Cache OpenWrt toolchain & staging_dir
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             openwrt/staging_dir/host
@@ -168,6 +168,13 @@ jobs:
           make -j$(nproc) tools/install
           make -j$(nproc) toolchain/install
 
+      - name: Prepare and compile target/linux (prevent missing modules.builtin)
+        run: |
+          set -euo pipefail
+          cd "${GITHUB_WORKSPACE}/openwrt"
+          make -j$(nproc) target/linux/prepare
+          make -j$(nproc) target/linux/compile V=s
+
       - name: Build APK package
         run: |
           set -euo pipefail
@@ -191,7 +198,7 @@ jobs:
           echo "apk_name=$(basename "${PKG_FILE}")" >> "${GITHUB_OUTPUT}"
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: luci-app-manaray-x86_64-apk
           path: dist/*
