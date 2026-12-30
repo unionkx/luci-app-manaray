@@ -49,13 +49,12 @@ start_service() {
 	config_get asset_dir global asset_dir "/usr/share/xray"
 	config_get proxy_mode global proxy_mode "tproxy"
 
-	update_cron
-
 	if [ "$enabled" != "1" ]; then
-		logger -t "$NAME" "服务未启用 (enabled=0)，跳过启动"
-		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+		logger -t "$NAME" "服务未启用 (enabled=0)，保持静默且不干涉本机运行"
 		return 0
 	fi
+
+	update_cron
 
 	if [ ! -x "$xray_bin" ]; then
 		logger -t "$NAME" "未找到可执行 Xray 二进制: ${xray_bin}"

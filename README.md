@@ -88,3 +88,5 @@ apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
 - **纯 GitHub 源（v2.0.7）**：移除国内镜像，Workflow 与 feeds 统一使用 `github.com/openwrt/*`。
 
 - **全量复审与清理（v2.0.8）**：清理 `nodes.js` / `subscribe.js` 未使用辅助函数，补齐 `log.js` 样式注入、`tproxy.sh` 命令兜底与 `feeds.conf.default` 正则替换。
+
+- **安全默认与非侵入（v2.0.9）**：初始 `enabled=0`、`geo_auto_update=0`、`ipv6_proxy=0`，首次安装/重启不自动启用服务、不改写 `crontab`、不清理本机已有网络规则；`rules` 预填常用直连/代理/拦截基础列表。
