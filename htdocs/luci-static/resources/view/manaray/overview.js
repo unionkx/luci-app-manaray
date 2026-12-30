@@ -31,7 +31,7 @@ function renderStatusContent(st) {
 	if (!st || typeof st !== 'object') return E('em', {}, _('加载中...'));
 	return E('table', { 'class': 'table', 'style': 'table-layout:fixed;width:100%;' }, [
 		E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td left', 'width': '25%' }, _('Xray Core')),
+			E('td', { 'class': 'td left', 'width': '25%' }, _('ManaRay 状态')),
 			E('td', { 'class': 'td left', 'style': 'word-break:break-word;overflow-wrap:anywhere;' }, [
 				badge(st.running, _('运行中') + (st.pid ? ' (PID ' + st.pid + ')' : ''), _('已停止')),
 				'  ',
@@ -112,7 +112,9 @@ return view.extend({
 		s.anonymous = true;
 
 		var o;
-		o = s.option(form.Flag, 'enabled', _('启用 ManaRay'));
+		o = s.option(form.ListValue, 'enabled', _('启用 ManaRay'));
+		o.value('1', _('启用'));
+		o.value('0', _('停用'));
 		o.rmempty = false;
 
 		o = s.option(form.ListValue, 'current_node', _('当前节点'));
