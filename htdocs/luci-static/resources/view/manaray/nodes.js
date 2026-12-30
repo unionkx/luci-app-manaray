@@ -43,7 +43,7 @@ return view.extend({
 		var s = m.section(form.GridSection, 'node', _('节点列表'));
 		s.addremove = true;
 		s.anonymous = true;
-		s.sortable = true;
+		s.sortable = false;
 		s.nodescriptions = true;
 		s.addbtntitle = _('新增节点');
 		s.modaltitle = function(section_id) {
@@ -103,12 +103,14 @@ return view.extend({
 		o.value('grpc', 'gRPC');
 		o.value('httpupgrade', 'HTTPUpgrade');
 		o.default = 'tcp';
+		o.modalonly = true;
 
 		o = s.option(form.ListValue, 'security', _('安全层'));
 		o.value('none', _('无'));
 		o.value('tls', 'TLS');
 		o.value('reality', 'REALITY');
 		o.default = 'tls';
+		o.modalonly = true;
 
 		// Protocol params (modal only)
 		o = s.option(form.Value, 'uuid', _('UUID（VMess/VLESS）'));

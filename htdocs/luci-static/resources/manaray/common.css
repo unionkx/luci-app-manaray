@@ -15,6 +15,20 @@
   min-width: 0;
 }
 
+/* 分流规则路由策略：两列 */
+#cbi-manaray-rules.cbi-section-node,
+#cbi-manaray-rules > .cbi-section-node {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 24px;
+  row-gap: 0;
+}
+#cbi-manaray-rules.cbi-section-node > .cbi-value,
+#cbi-manaray-rules > .cbi-section-node > .cbi-value {
+  margin: 0;
+  min-width: 0;
+}
+
 /* 缩小输入框，避免单列过宽 */
 #cbi-manaray-global .cbi-value-field,
 #cbi-manaray-rules .cbi-value-field {
@@ -23,14 +37,94 @@
 
 #cbi-manaray-global .cbi-input-text,
 #cbi-manaray-global .cbi-input-select,
-#cbi-manaray-global .cbi-input-password,
+#cbi-manaray-global .cbi-input-password {
+  max-width: 161px;
+  width: 100%;
+  box-sizing: border-box;
+}
 #cbi-manaray-rules .cbi-input-text,
 #cbi-manaray-rules .cbi-input-select,
 #cbi-manaray-rules .cbi-input-password,
 #cbi-manaray-rules textarea {
-  max-width: 214px;
-  width: 100%;
+  width: 81px !important;
+  min-width: 81px !important;
+  max-width: 81px !important;
+  min-height: 34px !important;
+  height: 34px !important;
   box-sizing: border-box;
+  resize: none !important;
+}
+
+/* 分流规则：标签靠左紧凑 */
+#cbi-manaray-rules .cbi-value-title {
+  padding-left: 0 !important;
+  padding-right: 8px !important;
+  width: 140px !important;
+  min-width: 0 !important;
+}
+#cbi-manaray-rules .cbi-value-field {
+  padding-left: 0 !important;
+}
+
+/* 分流模式下拉框：按文字长度自适应，单行紧凑（大框压缩） */
+#cbi-manaray-rules .cbi-value[data-name="mode"],
+#manaray-mode-section .cbi-value[data-name="mode"] {
+  grid-column: 1 / -1;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+}
+#cbi-manaray-rules .cbi-value[data-name="mode"] .cbi-value-title,
+#manaray-mode-section .cbi-value[data-name="mode"] .cbi-value-title {
+  width: auto !important;
+  min-width: 0 !important;
+  padding: 0 10px 0 0 !important;
+  line-height: 1.2 !important;
+}
+#cbi-manaray-rules .cbi-value[data-name="mode"] .cbi-value-field,
+#manaray-mode-section .cbi-value[data-name="mode"] .cbi-value-field {
+  padding: 0 !important;
+  min-height: 0 !important;
+}
+#cbi-manaray-rules .cbi-value[data-name="mode"] .cbi-input-select,
+#cbi-manaray-rules .cbi-value[data-name="mode"] select,
+#manaray-mode-section .cbi-value[data-name="mode"] .cbi-input-select,
+#manaray-mode-section .cbi-value[data-name="mode"] select {
+  width: auto !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 2px !important;
+  line-height: 1.2 !important;
+  font-size: 13px !important;
+}
+#manaray-mode-section .cbi-section-node {
+  padding: 1px 10px !important;
+  min-height: 0 !important;
+}
+#manaray-mode-section h3 {
+  margin: 0 !important;
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+}
+#manaray-mode-section .cbi-value-title {
+  display: none !important;
+}
+
+/* 更新源下拉框：高度减2/3，长度增1/2 */
+#cbi-manaray-rules .cbi-value[data-name="geo_source"] .cbi-input-select,
+#cbi-manaray-rules .cbi-value[data-name="geo_source"] select {
+  width: 15em !important;
+  max-width: none !important;
+  min-width: 15em !important;
+  height: 10px !important;
+  min-height: 10px !important;
+  padding: 0 4px !important;
+  line-height: 10px !important;
+  font-size: 10px !important;
+  box-sizing: border-box !important;
 }
 
 #cbi-manaray textarea {
@@ -48,7 +142,9 @@
 
 @media (max-width: 900px) {
   #cbi-manaray-global.cbi-section-node,
-  #cbi-manaray-global > .cbi-section-node {
+  #cbi-manaray-global > .cbi-section-node,
+  #cbi-manaray-rules.cbi-section-node,
+  #cbi-manaray-rules > .cbi-section-node {
     grid-template-columns: 1fr !important;
   }
   #cbi-manaray-global .cbi-input-text,
@@ -83,4 +179,9 @@
 #cbi-manaray-node .cbi-section-table {
   width: 100%;
   table-layout: auto;
+}
+
+#cbi-manaray-node .cbi-section-actions,
+#cbi-manaray-subscribe .cbi-section-actions {
+  text-align: left !important;
 }

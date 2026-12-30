@@ -142,6 +142,20 @@ return view.extend({
 		]);
 
 		return m.render().then(function(mapEl) {
+			// 将“分流模式”从路由策略区块中拆成独立区块（避免 LuCI 同名 section 重复 ID）
+			var modeField = mapEl.querySelector('.cbi-value[data-name="mode"]');
+			if (modeField) {
+				var modeSection = E('div', { 'class': 'cbi-section', 'id': 'manaray-mode-section' }, [
+					E('h3', {}, _('分流模式')),
+					E('div', { 'class': 'cbi-section-node' }, [ modeField ])
+				]);
+				var rulesSection = mapEl.querySelector('#cbi-manaray-rules');
+				var anchor = rulesSection ? rulesSection.closest('.cbi-section') : null;
+				if (anchor && anchor.parentNode)
+					anchor.parentNode.insertBefore(modeSection, anchor);
+				else
+					mapEl.insertBefore(modeSection, mapEl.firstChild);
+			}
 			return E('div', {}, [ mapEl, actionBar ]);
 		});
 	}
