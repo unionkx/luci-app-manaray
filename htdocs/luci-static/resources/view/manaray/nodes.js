@@ -51,10 +51,6 @@ return view.extend({
 			return name ? _('编辑节点') + ': ' + name : _('新增节点');
 		};
 
-		s.tab('general', _('基本信息'));
-		s.tab('protocol', _('协议参数'));
-		s.tab('transport', _('传输与安全'));
-
 		s.renderRowActions = function(section_id) {
 			var td = form.GridSection.prototype.renderRowActions.apply(this, arguments);
 			var isCurrent = (section_id === currentId);
@@ -80,7 +76,6 @@ return view.extend({
 
 		var o;
 
-		// Table columns (also shown in modal as readonly context where appropriate)
 		o = s.option(form.Value, 'name', _('备注'));
 		o.rmempty = false;
 		o.placeholder = _('例如：香港节点');
@@ -115,10 +110,11 @@ return view.extend({
 		o.value('reality', 'REALITY');
 		o.default = 'tls';
 
-		// Protocol params
-		o = s.taboption('protocol', form.Value, 'uuid', _('UUID（VMess/VLESS）'));
+		// Protocol params (modal only)
+		o = s.option(form.Value, 'uuid', _('UUID（VMess/VLESS）'));
 		o.depends('protocol', 'vmess');
 		o.depends('protocol', 'vless');
+		o.modalonly = true;
 		o.placeholder = 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx';
 		o.validate = function(section_id, value) {
 			var proto = this.section.formvalue(section_id, 'protocol');
@@ -127,13 +123,14 @@ return view.extend({
 			return true;
 		};
 
-		o = s.taboption('protocol', form.Value, 'alter_id', _('AlterID（VMess）'));
+		o = s.option(form.Value, 'alter_id', _('AlterID（VMess）'));
 		o.depends('protocol', 'vmess');
 		o.datatype = 'uinteger';
 		o.default = '0';
+		o.modalonly = true;
 		o.placeholder = '0';
 
-		o = s.taboption('protocol', form.ListValue, 'security_method', _('VMess 加密方式'));
+		o = s.option(form.ListValue, 'security_method', _('VMess 加密方式'));
 		o.depends('protocol', 'vmess');
 		o.value('auto', 'auto');
 		o.value('aes-128-gcm', 'aes-128-gcm');
@@ -141,20 +138,24 @@ return view.extend({
 		o.value('zero', 'zero');
 		o.value('none', 'none');
 		o.default = 'auto';
+		o.modalonly = true;
 
-		o = s.taboption('protocol', form.Value, 'encryption', _('VLESS Encryption'));
+		o = s.option(form.Value, 'encryption', _('VLESS Encryption'));
 		o.depends('protocol', 'vless');
 		o.default = 'none';
+		o.modalonly = true;
 		o.placeholder = 'none';
 
-		o = s.taboption('protocol', form.Value, 'flow', _('VLESS Flow（可选）'));
+		o = s.option(form.Value, 'flow', _('VLESS Flow（可选）'));
 		o.depends('protocol', 'vless');
+		o.modalonly = true;
 		o.placeholder = 'xtls-rprx-vision';
 
-		o = s.taboption('protocol', form.Value, 'password', _('密码（Trojan/Shadowsocks）'));
+		o = s.option(form.Value, 'password', _('密码（Trojan/Shadowsocks）'));
 		o.depends('protocol', 'trojan');
 		o.depends('protocol', 'shadowsocks');
 		o.password = true;
+		o.modalonly = true;
 		o.validate = function(section_id, value) {
 			var proto = this.section.formvalue(section_id, 'protocol');
 			if ((proto === 'trojan' || proto === 'shadowsocks') && (!value || String(value).trim() === ''))
@@ -162,7 +163,7 @@ return view.extend({
 			return true;
 		};
 
-		o = s.taboption('protocol', form.ListValue, 'ss_method', _('Shadowsocks 加密方式'));
+		o = s.option(form.ListValue, 'ss_method', _('Shadowsocks 加密方式'));
 		o.depends('protocol', 'shadowsocks');
 		o.value('aes-256-gcm', 'aes-256-gcm');
 		o.value('aes-128-gcm', 'aes-128-gcm');
@@ -171,29 +172,34 @@ return view.extend({
 		o.value('2022-blake3-aes-256-gcm', '2022-blake3-aes-256-gcm');
 		o.value('xchacha20-ietf-poly1305', 'xchacha20-ietf-poly1305');
 		o.default = 'aes-256-gcm';
+		o.modalonly = true;
 
-		// Transport / security params
-		o = s.taboption('transport', form.Value, 'ws_path', _('Path（WS / HTTPUpgrade）'));
+		// Transport / security params (modal only)
+		o = s.option(form.Value, 'ws_path', _('Path（WS / HTTPUpgrade）'));
 		o.depends('network', 'ws');
 		o.depends('network', 'httpupgrade');
 		o.default = '/';
+		o.modalonly = true;
 		o.placeholder = '/';
 
-		o = s.taboption('transport', form.Value, 'ws_host', _('Host（WS / HTTPUpgrade）'));
+		o = s.option(form.Value, 'ws_host', _('Host（WS / HTTPUpgrade）'));
 		o.depends('network', 'ws');
 		o.depends('network', 'httpupgrade');
+		o.modalonly = true;
 		o.placeholder = 'example.com';
 
-		o = s.taboption('transport', form.Value, 'grpc_service_name', _('gRPC Service Name'));
+		o = s.option(form.Value, 'grpc_service_name', _('gRPC Service Name'));
 		o.depends('network', 'grpc');
+		o.modalonly = true;
 		o.placeholder = 'grpc';
 
-		o = s.taboption('transport', form.Value, 'tls_sni', _('SNI / Server Name'));
+		o = s.option(form.Value, 'tls_sni', _('SNI / Server Name'));
 		o.depends('security', 'tls');
 		o.depends('security', 'reality');
+		o.modalonly = true;
 		o.placeholder = 'example.com';
 
-		o = s.taboption('transport', form.ListValue, 'tls_fp', _('uTLS Fingerprint'));
+		o = s.option(form.ListValue, 'tls_fp', _('uTLS Fingerprint'));
 		o.depends('security', 'tls');
 		o.depends('security', 'reality');
 		o.value('', _('默认'));
@@ -205,17 +211,21 @@ return view.extend({
 		o.value('random', 'random');
 		o.value('randomized', 'randomized');
 		o.default = '';
+		o.modalonly = true;
 
-		o = s.taboption('transport', form.Value, 'tls_alpn', _('ALPN（逗号分隔）'));
+		o = s.option(form.Value, 'tls_alpn', _('ALPN（逗号分隔）'));
 		o.depends('security', 'tls');
+		o.modalonly = true;
 		o.placeholder = 'h2,http/1.1';
 
-		o = s.taboption('transport', form.Flag, 'tls_insecure', _('允许不安全 TLS（不推荐）'));
+		o = s.option(form.Flag, 'tls_insecure', _('允许不安全 TLS（不推荐）'));
 		o.depends('security', 'tls');
 		o.default = '0';
+		o.modalonly = true;
 
-		o = s.taboption('transport', form.Value, 'reality_pbk', _('REALITY Public Key'));
+		o = s.option(form.Value, 'reality_pbk', _('REALITY Public Key'));
 		o.depends('security', 'reality');
+		o.modalonly = true;
 		o.placeholder = _('服务端公钥');
 		o.validate = function(section_id, value) {
 			var sec = this.section.formvalue(section_id, 'security');
@@ -224,12 +234,14 @@ return view.extend({
 			return true;
 		};
 
-		o = s.taboption('transport', form.Value, 'reality_sid', _('REALITY Short ID'));
+		o = s.option(form.Value, 'reality_sid', _('REALITY Short ID'));
 		o.depends('security', 'reality');
+		o.modalonly = true;
 		o.placeholder = '0123456789abcdef';
 
-		o = s.taboption('transport', form.Value, 'reality_spx', _('REALITY SpiderX'));
+		o = s.option(form.Value, 'reality_spx', _('REALITY SpiderX'));
 		o.depends('security', 'reality');
+		o.modalonly = true;
 		o.placeholder = '/';
 
 		return m.render();

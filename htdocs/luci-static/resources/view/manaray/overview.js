@@ -9,9 +9,6 @@
 var callStatus = rpc.declare({ object: 'luci.manaray', method: 'status', expect: {} });
 var callTestProxy = rpc.declare({ object: 'luci.manaray', method: 'test_proxy', expect: {} });
 var callServiceAction = rpc.declare({ object: 'luci.manaray', method: 'service_action', params: ['action'], expect: {} });
-var callUpdateGeoIP = rpc.declare({ object: 'luci.manaray', method: 'update_geoip', expect: {} });
-var callUpdateGeoSite = rpc.declare({ object: 'luci.manaray', method: 'update_geosite', expect: {} });
-var callCheckGeo = rpc.declare({ object: 'luci.manaray', method: 'check_geo_update', expect: {} });
 
 function ensureStyle() {
 	if (document.getElementById('manaray-common-style'))
