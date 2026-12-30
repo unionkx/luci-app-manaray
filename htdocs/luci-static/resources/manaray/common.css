@@ -28,7 +28,7 @@
 #cbi-manaray-rules .cbi-input-select,
 #cbi-manaray-rules .cbi-input-password,
 #cbi-manaray-rules textarea {
-  max-width: 320px;
+  max-width: 214px;
   width: 100%;
   box-sizing: border-box;
 }

@@ -183,7 +183,15 @@ function update_subscribe(sub_id) {
 	let out = run_cmd(cmd);
 	let j = null;
 	try { j = json(out); } catch (e) { j = null; }
-	if (j) return j;
+	if (j) {
+		// sub_update.uc returns {results:[...]}; normalize single-result for UI callers
+		if (type(j.results) == 'array' && length(j.results) == 1) {
+			let r = j.results[0];
+			r.results = j.results;
+			return r;
+		}
+		return j;
+	}
 	return { ok: false, error: trim(out) || 'Subscription update failed' };
 }
 
