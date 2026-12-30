@@ -154,6 +154,16 @@ return view.extend({
 		}, _('更新全部订阅'));
 
 		return m.render().then(function(mapEl) {
+		var cssLink = document.querySelector('link[data-manaray-css="1"]');
+		if (!cssLink) {
+			cssLink = E('link', {
+				'rel': 'stylesheet',
+				'href': L.resource('manaray/common.css'),
+				'data-manaray-css': '1'
+			});
+			document.head.appendChild(cssLink);
+		}
+			return Promise.resolve(mapEl); }).then(function(mapEl) {
 			return E('div', { 'class': 'manaray-subs-wrap' }, [
 				E('div', { 'class': 'cbi-section' }, [ updateAllBtn ]),
 				mapEl

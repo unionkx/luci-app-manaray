@@ -171,6 +171,16 @@ return view.extend({
 		]);
 
 		return m.render().then(function(mapEl) {
+		var cssLink = document.querySelector('link[data-manaray-css="1"]');
+		if (!cssLink) {
+			cssLink = E('link', {
+				'rel': 'stylesheet',
+				'href': L.resource('manaray/common.css'),
+				'data-manaray-css': '1'
+			});
+			document.head.appendChild(cssLink);
+		}
+			return Promise.resolve(mapEl); }).then(function(mapEl) {
 			return E('div', { 'class': 'manaray-rules-wrap' }, [
 				mapEl,
 				geoCard

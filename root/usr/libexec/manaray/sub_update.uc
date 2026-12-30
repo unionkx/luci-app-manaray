@@ -72,7 +72,7 @@ function base64_decode(input) {
 	else if (mod === 1)
 		return '';
 
-	let bytes = [];
+	let out = '';
 	let acc = 0;
 	let bits = 0;
 	for (let i = 0; i < length(s); i++) {
@@ -86,10 +86,10 @@ function base64_decode(input) {
 		bits += 6;
 		if (bits >= 8) {
 			bits -= 8;
-			push(bytes, (acc >> bits) & 0xff);
+			out += chr((acc >> bits) & 0xff);
 		}
 	}
-	return call('chr', ...bytes);
+	return out;
 }
 
 function url_decode(s) {

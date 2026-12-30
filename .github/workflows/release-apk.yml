@@ -75,10 +75,18 @@ jobs:
             swig unzip zlib1g-dev file wget zstd jq
 
       - name: Download OpenWrt 25.12 SDK
+        timeout-minutes: 15
         run: |
           set -euo pipefail
+          df -h
           SDK_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
-          wget -qO /tmp/sdk.tar.zst "${SDK_URL}"
+          MIRROR_URL="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
+          echo "Downloading OpenWrt 25.12 SDK..."
+          if ! curl -fL --progress-bar --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o /tmp/sdk.tar.zst "${SDK_URL}"; then
+            echo "Primary SDK download failed, falling back to mirror..."
+            curl -fL --progress-bar --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o /tmp/sdk.tar.zst "${MIRROR_URL}"
+          fi
+          ls -lh /tmp/sdk.tar.zst
           mkdir -p "${GITHUB_WORKSPACE}/sdk"
           tar --use-compress-program=zstd -xf /tmp/sdk.tar.zst -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
           rm -f /tmp/sdk.tar.zst
@@ -101,9 +109,14 @@ jobs:
           set -euo pipefail
           cd "${GITHUB_WORKSPACE}/sdk"
           make defconfig
-          echo "CONFIG_PACKAGE_${PKG_NAME}=m" >> .config
-          echo "CONFIG_PACKAGE_lucihttp-lua=n" >> .config
+          {
+            echo "CONFIG_PACKAGE_${PKG_NAME}=m"
+            echo "CONFIG_PACKAGE_lucihttp-lua=n"
+            echo "CONFIG_PACKAGE_luci-lua-runtime=n"
+          } >> .config
+          sed -i '/CONFIG_PACKAGE_lucihttp-lua/d;/CONFIG_PACKAGE_luci-lua-runtime/d' .config
           make defconfig
+          grep -E "CONFIG_PACKAGE_(lucihttp-lua|luci-lua-runtime|${PKG_NAME})=" .config || true
           make package/${PKG_NAME}/compile V=s
 
       - name: Collect APK artifacts
