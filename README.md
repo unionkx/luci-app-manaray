@@ -82,3 +82,9 @@ apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
 - `overview.js` 增加轮询并发保护（`pollBusy`），避免弱网或 RPC 慢时请求堆积。
 - `rules.js` 增加 `geo_source` 切换联动，实时禁用/启用「更新 GeoIP」按钮。
 - `rpcd/ucode/manaray` 封装 `safe_commit()` 统一检查 UCI 提交结果。
+
+- **CI 构建源（v2.0.6）**：改用 `https://github.com/openwrt/openwrt`（`openwrt-25.12` 分支）浅克隆并编译 `tools/toolchain` 与 `luci-app-manaray`，绕开官方 SDK 归档下载卡死。
+
+- **纯 GitHub 源（v2.0.7）**：移除国内镜像，Workflow 与 feeds 统一使用 `github.com/openwrt/*`。
+
+- **全量复审与清理（v2.0.8）**：清理 `nodes.js` / `subscribe.js` 未使用辅助函数，补齐 `log.js` 样式注入、`tproxy.sh` 命令兜底与 `feeds.conf.default` 正则替换。

@@ -24,6 +24,7 @@ load_cfg() {
 }
 
 cleanup_rules() {
+	command -v ip >/dev/null 2>&1 || return 0
 	nft delete table $NFT_TABLE >/dev/null 2>&1 || true
 	while ip rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" >/dev/null 2>&1; do :; done
 	ip route del local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || true

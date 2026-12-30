@@ -12,10 +12,6 @@ var callSetCurrentNode = rpc.declare({
 	expect: {}
 });
 
-function reloadPage() {
-		return window.location.reload();
-	}
-
 return view.extend({
 	load: function() {
 		return uci.load('manaray');
