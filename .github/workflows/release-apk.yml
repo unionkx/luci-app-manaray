@@ -1,4 +1,4 @@
-name: Build and Release APK
+name: Build and Release APK (x86_64)
 
 on:
   push:
@@ -60,7 +60,7 @@ jobs:
           python3 -m json.tool root/usr/share/rpcd/acl.d/luci-app-manaray.json >/dev/null
 
   build-apk:
-    name: Build OpenWrt 25.12 APK (from openwrt/openwrt)
+    name: Build OpenWrt 25.12 x86_64 APK
     needs: static-check
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -156,6 +156,7 @@ jobs:
           CONFIG_TARGET_x86=y
           CONFIG_TARGET_x86_64=y
           CONFIG_TARGET_x86_64_DEVICE_generic=y
+          CONFIG_USE_APK=y
           CONFIG_PACKAGE_luci-app-manaray=m
           CONFIG_PACKAGE_lucihttp-lua=n
           CONFIG_PACKAGE_luci-lua-runtime=n
@@ -192,7 +193,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-manaray-apk
+          name: luci-app-manaray-x86_64-apk
           path: dist/*
           if-no-files-found: error
 
@@ -205,7 +206,7 @@ jobs:
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: luci-app-manaray-apk
+          name: luci-app-manaray-x86_64-apk
           path: dist
 
       - name: Resolve release tag

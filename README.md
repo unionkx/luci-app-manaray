@@ -98,3 +98,5 @@ apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
 - **构建缓存（v2.0.12）**：在 `release-apk.yml` 中接入 `actions/cache@v4`，缓存 `dl` 与 `staging_dir` 工具链目录，缩短后续编译耗时。
 
 - **缓存分层（v2.0.13）**：将 `release-apk.yml` 中的 `actions/cache@v4` 拆分为独立的 `dl` 与 `toolchain/staging_dir` 两个步骤，避免互相挤占与连带失效。
+
+- **锁定 x86_64 目标（v2.0.14）**：工作流与产物命名明确锁定 `x86_64`（`CONFIG_TARGET_x86_64=y`、`CONFIG_USE_APK=y`），确保编译链路与 APK 包针对 x86_64 平台。
