@@ -9,9 +9,10 @@
 - 页面：`服务 → ManaRay`（概览 / 节点 / 订阅 / 分流规则 / 状态与日志）
 - 节点：`VMess` / `VLESS` / `Trojan` / `Shadowsocks`，支持 `TCP` / `WS` / `gRPC` / `HTTPUpgrade`，安全层 `None` / `TLS` / `REALITY`
 - 订阅：导入 Base64 或明文 `vmess://` `vless://` `trojan://` `ss://`，按订阅源更新/清空，不删除手动节点
-- 透明代理：`TPROXY`（TCP/UDP，支持 IPv4/IPv6）或 `REDIRECT`（仅 TCP）；默认路由表 `100`、mark `0x1`、出站防回环 mark `255`
+- 透明代理：可单独开关；支持 `TPROXY`（TCP/UDP，支持 IPv4/IPv6）或 `REDIRECT`（仅 TCP）；默认路由表 `100`、mark `0x1`、出站防回环 mark `255`。关闭透明代理时可仅保留本地 SOCKS5。
 - 分流：内置 `gfw` / `bypass_cn` / `global` 模式，支持自定义直连/代理/拦截域名与 IP/CIDR
-- 安全与运维：启动前 `xray run -test` 校验配置，失败保留旧配置；procd 管理进程；fw4 reload 后恢复规则；支持 GeoIP/GeoSite 更新
+- 规则数据：支持 GeoIP/GeoSite 更新（`xray-rules-dat` / `domain-list-community`；其中 `domain-list-community` 仅提供 GeoSite）
+- 安全与运维：启动前 `xray run -test` 校验配置，失败保留旧配置；procd 管理进程；fw4 reload 后恢复规则；支持 GeoIP/GeoSite 手动/自动更新
 
 ## 分流模式
 
@@ -61,7 +62,7 @@ make package/luci-app-manaray/compile V=s
 
 1. 安装 Xray，并准备 `geoip.dat` / `geosite.dat`。
 2. 在“节点”或“订阅”页添加/导入节点。
-3. 在“概览”页选择当前节点，按需开启透明代理（TPROXY/REDIRECT）、确认 LAN 接口与端口。
+3. 在“概览”页选择当前节点，按需开启“启用透明代理”（TPROXY/REDIRECT）并确认 LAN 接口与端口；如仅需本地代理，可关闭透明代理仅使用 SOCKS5。
 4. 保存并启用 ManaRay，在“状态与日志”页确认运行状态。
 
 主要配置文件：`/etc/config/manaray`（运行时生成文件在 `/var/etc/manaray/`，重启后重建）。
@@ -97,5 +98,7 @@ ip -6 route flush table 100 2>/dev/null || true
 
 - 使用透明代理时请关闭软/硬件 Flow Offloading。
 - `REDIRECT` 仅支持 TCP，不承诺 UDP/IPv6。
+- `domain-list-community` 更新源仅提供 GeoSite（`dlc.dat`）；GeoIP 请使用 `xray-rules-dat`。
+- 当前项目按 **Xray-core v26.11.9** 基线验证/使用；升级 Xray 版本前请先用 `xray run -test -c /var/etc/manaray/config.json` 验证配置兼容性。
 - 订阅 URL、UUID、密码等为敏感信息，不要提交到仓库或公开日志/截图。
 - 本仓库仅提交占位配置，不包含真实节点凭据。
