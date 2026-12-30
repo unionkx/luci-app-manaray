@@ -104,3 +104,9 @@ apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
 - **补齐内核准备与编译（v2.0.15）**：在 `release-apk.yml` 的 `Build APK package` 之前加入 `target/linux/prepare` 与 `target/linux/compile`，解决 `linux-6.12.x/.config` 与 `modules.builtin` 缺失导致的构建中断。
 
 - **升级 GitHub Actions（v2.0.16）**：将工作流中的 `actions/checkout` 升至 `v6`、`actions/cache` 升至 `v5`、`actions/upload-artifact` 升至 `v7`，全面适配 Node.js 24 运行时并消除弃用警告。
+
+- **工作流细节收口（v2.0.17）**：将 `actions/download-artifact` 对齐至 `v7`；`.config` 写入改为 `echo` 组合块并使用 `${PKG_NAME}` 动态变量，避免硬编码包名与 heredoc 缩进隐患。
+
+- **升级 `actions/checkout`（v2.0.18）**：将工作流中的 `actions/checkout` 升至 `v7`（已检索确认的较新主版本）；`actions/cache@v5`、`actions/upload-artifact@v7`、`actions/download-artifact@v7` 保持已核实版本，避免盲目改写未确认 tag。
+
+- **GitHub Actions 规范加固（v2.0.19）**：最小权限拆分（顶层 `contents: read`，仅 `release` job 授予 `contents: write`）、新增 `concurrency` 防并发重复构建、修复 `release_tag` 潜在脚本注入（改为 `env` 传参）、修正 `sha256sums.txt` 路径为相对文件名并防止重复哈希自身，补齐各 job `timeout-minutes`。

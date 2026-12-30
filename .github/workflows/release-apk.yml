@@ -28,7 +28,11 @@ on:
         default: 'openwrt-25.12'
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   OPENWRT_VERSION: '25.12.7'
@@ -40,9 +44,10 @@ jobs:
   static-check:
     name: Static Check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Check shell scripts syntax
         run: |
@@ -70,7 +75,7 @@ jobs:
       apk_name: ${{ steps.collect.outputs.apk_name }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           path: pkg-src
 
@@ -152,15 +157,15 @@ jobs:
         run: |
           set -euo pipefail
           cd "${GITHUB_WORKSPACE}/openwrt"
-          cat <<'EOF' > .config
-          CONFIG_TARGET_x86=y
-          CONFIG_TARGET_x86_64=y
-          CONFIG_TARGET_x86_64_DEVICE_generic=y
-          CONFIG_USE_APK=y
-          CONFIG_PACKAGE_luci-app-manaray=m
-          CONFIG_PACKAGE_lucihttp-lua=n
-          CONFIG_PACKAGE_luci-lua-runtime=n
-          EOF
+          {
+            echo "CONFIG_TARGET_x86=y"
+            echo "CONFIG_TARGET_x86_64=y"
+            echo "CONFIG_TARGET_x86_64_DEVICE_generic=y"
+            echo "CONFIG_USE_APK=y"
+            echo "CONFIG_PACKAGE_${PKG_NAME}=m"
+            echo "CONFIG_PACKAGE_lucihttp-lua=n"
+            echo "CONFIG_PACKAGE_luci-lua-runtime=n"
+          } > .config
           make defconfig
           sed -i '/CONFIG_PACKAGE_lucihttp-lua/d;/CONFIG_PACKAGE_luci-lua-runtime/d' .config
           make defconfig
@@ -194,7 +199,8 @@ jobs:
             find "${GITHUB_WORKSPACE}/openwrt/bin" -maxdepth 4 -type f || true
             exit 1
           fi
-          sha256sum "${GITHUB_WORKSPACE}/dist/"* > "${GITHUB_WORKSPACE}/dist/sha256sums.txt"
+          rm -f "${GITHUB_WORKSPACE}/dist/sha256sums.txt"
+          (cd "${GITHUB_WORKSPACE}/dist" && sha256sum * > sha256sums.txt)
           echo "apk_name=$(basename "${PKG_FILE}")" >> "${GITHUB_OUTPUT}"
 
       - name: Upload APK artifact
@@ -208,22 +214,27 @@ jobs:
     name: Publish GitHub Release
     needs: build-apk
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
     steps:
       - name: Download APK artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: luci-app-manaray-x86_64-apk
           path: dist
 
       - name: Resolve release tag
         id: tag
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             echo "name=${GITHUB_REF_NAME}" >> "${GITHUB_OUTPUT}"
-          elif [[ -n "${{ inputs.release_tag }}" ]]; then
-            echo "name=${{ inputs.release_tag }}" >> "${GITHUB_OUTPUT}"
+          elif [[ -n "${INPUT_RELEASE_TAG}" ]]; then
+            echo "name=${INPUT_RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
           else
             echo "手动发布 Release 时请填写 release_tag"
             exit 1
