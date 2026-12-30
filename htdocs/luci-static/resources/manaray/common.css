@@ -155,6 +155,22 @@
 #cbi-manaray-node .cbi-section-table th {
   padding: 5px 8px;
 }
+
+/* 节点/订阅弹窗：缩小表单行间距 */
+body[data-page^="admin-services-manaray"] .modal .cbi-value {
+  padding: 4px 0 !important;
+  margin: 0 !important;
+  min-height: 0 !important;
+}
+body[data-page^="admin-services-manaray"] .modal .cbi-value-title,
+body[data-page^="admin-services-manaray"] .modal .cbi-value-field {
+  padding-top: 4px !important;
+  padding-bottom: 4px !important;
+  min-height: 0 !important;
+}
+body[data-page^="admin-services-manaray"] .modal .cbi-section-node {
+  padding-top: 0 !important;
+}
 #cbi-manaray-node .cbi-section-table td[data-name="name"],
 #cbi-manaray-node .cbi-section-table td[data-name="address"] {
   white-space: normal;
