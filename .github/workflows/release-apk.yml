@@ -1,53 +1,45 @@
-name: Build & Release APK
+name: Build and Release APK
 
 on:
   push:
+    branches:
+      - main
     tags:
-      - '20[0-9][0-9].[0-9][0-9].[0-9][0-9]*'
       - 'v*'
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Release version / tag (default: today YYYY.MM.DD)'
+      publish_release:
+        description: '是否创建/更新 GitHub Release'
+        required: false
+        type: boolean
+        default: false
+      release_tag:
+        description: '手动发布时的标签名（例如 v2.0.0）'
         required: false
         type: string
+        default: ''
 
 permissions:
   contents: write
 
+env:
+  OPENWRT_VERSION: '25.12.7'
+  SDK_ARCH_DIR: 'x86/64'
+  SDK_TAR_NAME: 'openwrt-sdk-25.12.7-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst'
+  PKG_NAME: 'luci-app-manaray'
+
 jobs:
-  build-apk:
+  static-check:
+    name: Static Check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve version
-        id: ver
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ -n "${{ inputs.version }}" ]; then
-              TAG="${{ inputs.version }}"
-            else
-              TAG="$(date +%Y.%m.%d)"
-            fi
-          else
-            TAG="${GITHUB_REF_NAME}"
-          fi
-          PKG_VER="${TAG#v}"
-          PKG_REL="1"
-          case "$PKG_VER" in
-            *-r[0-9]*)
-              PKG_REL="${PKG_VER##*-r}"
-              PKG_VER="${PKG_VER%-r*}"
-              ;;
-          esac
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "pkg_ver=${PKG_VER}" >> "$GITHUB_OUTPUT"
-          echo "pkg_rel=${PKG_REL}" >> "$GITHUB_OUTPUT"
-          echo "Building version: ${PKG_VER}-${PKG_REL} (tag: ${TAG})"
-
-      - name: Validate plugin sources
+      - name: Check shell scripts syntax
         run: |
           set -euo pipefail
           sh -n root/etc/init.d/manaray
@@ -55,91 +47,117 @@ jobs:
           sh -n root/usr/libexec/manaray/tproxy.sh
           sh -n root/usr/libexec/manaray/fw4-hook.sh
           sh -n root/usr/libexec/manaray/dep_check.sh
+
+      - name: Validate JSON manifests
+        run: |
+          set -euo pipefail
           python3 -m json.tool root/usr/share/luci/menu.d/luci-app-manaray.json >/dev/null
           python3 -m json.tool root/usr/share/rpcd/acl.d/luci-app-manaray.json >/dev/null
+
+  build-apk:
+    name: Build OpenWrt 25.12 APK
+    needs: static-check
+    runs-on: ubuntu-latest
+    outputs:
+      apk_name: ${{ steps.collect.outputs.apk_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          path: pkg-src
 
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential gawk unzip zstd curl ca-certificates git python3 \
-            rsync file gettext libncurses-dev zlib1g-dev libssl-dev libelf-dev \
-            xsltproc swig
+          sudo apt-get install -y \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3-setuptools rsync \
+            swig unzip zlib1g-dev file wget zstd jq
 
-      - name: Download OpenWrt 25.12 SDK (x86/64)
+      - name: Download OpenWrt 25.12 SDK
         run: |
           set -euo pipefail
-          # Prefer latest 25.12.x service release (auto-detected), fallback to a known release.
-          REL_VER="$(curl -fsSL https://downloads.openwrt.org/releases/ | grep -oE '25\.12\.[0-9]+' | sort -V | tail -n1 || true)"
-          if [ -z "${REL_VER}" ]; then
-            REL_VER="25.12.7"
-          fi
-          echo "OpenWrt 25.12 release: ${REL_VER}"
-          BASE_URL="https://downloads.openwrt.org/releases/${REL_VER}/targets/x86/64/"
-          SDK_FILE="$(curl -fsSL "${BASE_URL}" | grep -oE 'openwrt-sdk-25\.12\.[0-9]+-x86-64_[^"]+\.tar\.zst' | head -n1)"
-          test -n "${SDK_FILE}"
-          echo "Downloading: ${BASE_URL}${SDK_FILE}"
-          curl -fSL -o "${RUNNER_TEMP}/openwrt-sdk.tar.zst" "${BASE_URL}${SDK_FILE}"
-          mkdir -p "${RUNNER_TEMP}/sdk"
-          tar --use-compress-program=zstd -xf "${RUNNER_TEMP}/openwrt-sdk.tar.zst" -C "${RUNNER_TEMP}/sdk" --strip-components=1
-          rm -f "${RUNNER_TEMP}/openwrt-sdk.tar.zst"
+          SDK_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
+          wget -qO /tmp/sdk.tar.zst "${SDK_URL}"
+          mkdir -p "${GITHUB_WORKSPACE}/sdk"
+          tar --use-compress-program=zstd -xf /tmp/sdk.tar.zst -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
+          rm -f /tmp/sdk.tar.zst
 
-      - name: Prepare feeds and package
+      - name: Prepare package and feeds
         run: |
           set -euo pipefail
-          SDK="${RUNNER_TEMP}/sdk"
-          cd "$SDK"
+          cd "${GITHUB_WORKSPACE}/sdk"
           ./scripts/feeds update luci
-          # Only need luci.mk; avoid installing luci-base deps that would be rebuilt from source.
-          rm -rf package/luci-app-manaray
-          mkdir -p package/luci-app-manaray
-          rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/" package/luci-app-manaray/
-          sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${{ steps.ver.outputs.pkg_ver }}/" package/luci-app-manaray/Makefile
-          sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=${{ steps.ver.outputs.pkg_rel }}/" package/luci-app-manaray/Makefile
+          ./scripts/feeds install -a -p luci
+          mkdir -p package/${PKG_NAME}
+          rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/pkg-src/" "package/${PKG_NAME}/"
+          chmod 755 "package/${PKG_NAME}/root/etc/init.d/manaray" \
+                    "package/${PKG_NAME}/root/etc/uci-defaults/40_luci-manaray" \
+                    "package/${PKG_NAME}/root/usr/libexec/manaray/"*.sh \
+                    "package/${PKG_NAME}/root/usr/libexec/manaray/"*.uc
 
-      - name: Compile luci-app-manaray
+      - name: Build APK package
         run: |
           set -euo pipefail
-          SDK="${RUNNER_TEMP}/sdk"
-          cd "$SDK"
-          printf 'CONFIG_PACKAGE_luci-app-manaray=m\n' > .config
+          cd "${GITHUB_WORKSPACE}/sdk"
           make defconfig
-          # LuCI JS/ucode app is arch-independent; compile package only (no ucode module rebuild needed in SDK)
-          make -j1 V=s package/luci-app-manaray/compile
-          mkdir -p "${RUNNER_TEMP}/out"
-          find bin/packages -type f \( -name 'luci-app-manaray*.apk' -o -name 'luci-app-manaray*.ipk' \) -print -exec cp -v {} "${RUNNER_TEMP}/out/" \;
-          ls -lh "${RUNNER_TEMP}/out/"
-          test -n "$(ls -A "${RUNNER_TEMP}/out/")"
+          echo "CONFIG_PACKAGE_${PKG_NAME}=m" >> .config
+          make defconfig
+          make package/${PKG_NAME}/compile V=s
 
-      - name: Upload build logs on failure
-        if: failure()
+      - name: Collect APK artifacts
+        id: collect
+        run: |
+          set -euo pipefail
+          mkdir -p "${GITHUB_WORKSPACE}/dist"
+          find "${GITHUB_WORKSPACE}/sdk/bin" -type f -name "${PKG_NAME}*.apk" -exec cp -f {} "${GITHUB_WORKSPACE}/dist/" \;
+          ls -la "${GITHUB_WORKSPACE}/dist/"
+          APK_FILE="$(ls -1 "${GITHUB_WORKSPACE}/dist/"${PKG_NAME}*.apk | head -n 1)"
+          if [ -z "${APK_FILE}" ]; then
+            echo "未找到编译生成的 APK 文件"
+            exit 1
+          fi
+          sha256sum "${GITHUB_WORKSPACE}/dist/"*.apk > "${GITHUB_WORKSPACE}/dist/sha256sums.txt"
+          echo "apk_name=$(basename "${APK_FILE}")" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: build-failure-logs
-          path: |
-            ${{ runner.temp }}/sdk/logs/**
-            ${{ runner.temp }}/sdk/build_dir/**
-          if-no-files-found: warn
-          retention-days: 7
+          name: luci-app-manaray-apk
+          path: dist/*
+          if-no-files-found: error
 
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  release:
+    name: Publish GitHub Release
+    needs: build-apk
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: luci-app-manaray-apk
+          path: dist
+
+      - name: Resolve release tag
+        id: tag
         run: |
           set -euo pipefail
-          TAG="${{ steps.ver.outputs.tag }}"
-          PKG_VER="${{ steps.ver.outputs.pkg_ver }}"
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${RUNNER_TEMP}/out/"* --clobber
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "name=${GITHUB_REF_NAME}" >> "${GITHUB_OUTPUT}"
+          elif [[ -n "${{ inputs.release_tag }}" ]]; then
+            echo "name=${{ inputs.release_tag }}" >> "${GITHUB_OUTPUT}"
           else
-            gh release create "${TAG}" "${RUNNER_TEMP}/out/"* \
-              --title "luci-app-manaray ${TAG}" \
-              --notes "OpenWrt 25.12 architecture-independent (all) package built automatically via official OpenWrt 25.12 SDK.
-
-          Install on OpenWrt 25.12:
-          \`\`\`sh
-          apk add --allow-untrusted luci-app-manaray-*.apk
-          \`\`\`
-
-          Version: \`${PKG_VER}\`"
+            echo "手动发布 Release 时请填写 release_tag"
+            exit 1
           fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: ManaRay ${{ steps.tag.outputs.name }}
+          generate_release_notes: true
+          files: |
+            dist/*.apk
+            dist/sha256sums.txt

@@ -1,235 +1,313 @@
 #!/usr/bin/env ucode
 'use strict';
 
-import { cursor } from 'uci';
-import { popen } from 'fs';
+import * as fs from 'fs';
+import * as uci from 'uci';
+
+const NAME = 'manaray';
+const RUNTIME_DIR = '/var/etc/manaray';
+const MAX_SUB_BYTES = 2 * 1024 * 1024;
+
+const B64_MAP = {
+	A:0,B:1,C:2,D:3,E:4,F:5,G:6,H:7,I:8,J:9,K:10,L:11,M:12,N:13,O:14,P:15,
+	Q:16,R:17,S:18,T:19,U:20,V:21,W:22,X:23,Y:24,Z:25,
+	a:26,b:27,c:28,d:29,e:30,f:31,g:32,h:33,i:34,j:35,k:36,l:37,m:38,n:39,o:40,p:41,
+	q:42,r:43,s:44,t:45,u:46,v:47,w:48,x:49,y:50,z:51,
+	'0':52,'1':53,'2':54,'3':55,'4':56,'5':57,'6':58,'7':59,'8':60,'9':61,
+	'+':62,'/':63
+};
 
 function shell_quote(s) {
-	return "'" + replace('' + s, /'/g, "'\\''") + "'";
+	return "'" + replace(string(s), /'/g, "'\\''") + "'";
+}
+
+function is_valid_id(id) {
+	if (type(id) !== 'string')
+		return false;
+	let s = trim(id);
+	return length(s) > 0 && length(s) <= 64 && match(s, /^[A-Za-z0-9_-]+$/) != null;
+}
+
+function is_http_url(url) {
+	if (type(url) !== 'string')
+		return false;
+	let s = trim(url);
+	if (match(s, /^https?:\/\/[^\s'"]+$/) == null)
+		return false;
+	if (index(s, '@') >= 0)
+		return false;
+	return true;
+}
+
+function normalize_net(net) {
+	let n = lc(trim(string(net ?? 'tcp')));
+	if (n === '' || n === 'raw')
+		return 'tcp';
+	if (n === 'ws' || n === 'grpc' || n === 'httpupgrade' || n === 'tcp')
+		return n;
+	return 'tcp';
+}
+
+function normalize_sec(sec) {
+	let s = lc(trim(string(sec ?? 'none')));
+	if (s === '' || s === 'none')
+		return 'none';
+	if (s === 'tls' || s === 'xtls')
+		return 'tls';
+	if (s === 'reality')
+		return 'reality';
+	return 'none';
+}
+
+function base64_decode(input) {
+	let s = replace(trim(string(input ?? '')), /[\r\n\s]+/g, '');
+	if (s === '')
+		return '';
+	s = replace(replace(s, /-/g, '+'), /_/g, '/');
+	let mod = length(s) % 4;
+	if (mod === 2)
+		s += '==';
+	else if (mod === 3)
+		s += '=';
+	else if (mod === 1)
+		return '';
+
+	let bytes = [];
+	let acc = 0;
+	let bits = 0;
+	for (let i = 0; i < length(s); i++) {
+		let ch = substr(s, i, 1);
+		if (ch === '=')
+			break;
+		let v = B64_MAP[ch];
+		if (v == null)
+			return '';
+		acc = (acc << 6) | v;
+		bits += 6;
+		if (bits >= 8) {
+			bits -= 8;
+			push(bytes, (acc >> bits) & 0xff);
+		}
+	}
+	return call('chr', ...bytes);
 }
 
 function url_decode(s) {
-	s = replace('' + (s ?? ''), /\+/g, ' ');
-	return replace(s, /%([0-9A-Fa-f]{2})/g, (m, hex) => chr(hex('0x' + hex)));
-}
-
-function b64_normalize(s) {
-	let cleaned = replace('' + (s ?? ''), /[\s\r\n]+/g, '');
-	cleaned = replace(cleaned, /-/g, '+');
-	cleaned = replace(cleaned, /_/g, '/');
-	let rem = length(cleaned) % 4;
-	if (rem == 2) cleaned += '==';
-	else if (rem == 3) cleaned += '=';
-	return cleaned;
-}
-
-function safe_b64dec(s) {
-	try {
-		return b64dec(b64_normalize(s));
-	} catch (e) {
-		return null;
+	let raw = replace(string(s ?? ''), /\+/g, ' ');
+	let out = '';
+	let i = 0;
+	let n = length(raw);
+	while (i < n) {
+		let ch = substr(raw, i, 1);
+		if (ch === '%' && i + 2 < n) {
+			let hex = substr(raw, i + 1, 2);
+			if (match(hex, /^[0-9A-Fa-f]{2}$/) != null) {
+				out += chr(int('0x' + hex));
+				i += 3;
+				continue;
+			}
+		}
+		out += ch;
+		i++;
 	}
+	return out;
 }
 
 function parse_query(qs) {
-	let res = {};
-	if (!qs || length(qs) == 0) return res;
+	let map = {};
+	if (!qs || qs === '')
+		return map;
 	for (let pair in split(qs, '&')) {
-		let idx = index(pair, '=');
-		if (idx > 0) {
-			let k = lc(url_decode(substr(pair, 0, idx)));
-			let v = url_decode(substr(pair, idx + 1));
-			res[k] = v;
+		let eq = index(pair, '=');
+		if (eq > 0) {
+			let k = lc(url_decode(substr(pair, 0, eq)));
+			let v = url_decode(substr(pair, eq + 1));
+			map[k] = v;
 		}
 	}
-	return res;
+	return map;
 }
 
-function parse_url_parts(rest) {
-	let remark = '';
-	let hash_idx = index(rest, '#');
+function split_uri(uri) {
+	let hash_idx = index(uri, '#');
+	let frag = '';
+	let body = uri;
 	if (hash_idx >= 0) {
-		remark = url_decode(substr(rest, hash_idx + 1));
-		rest = substr(rest, 0, hash_idx);
+		frag = url_decode(substr(uri, hash_idx + 1));
+		body = substr(uri, 0, hash_idx);
 	}
+	let q_idx = index(body, '?');
 	let query = {};
-	let q_idx = index(rest, '?');
 	if (q_idx >= 0) {
-		query = parse_query(substr(rest, q_idx + 1));
-		rest = substr(rest, 0, q_idx);
+		query = parse_query(substr(body, q_idx + 1));
+		body = substr(body, 0, q_idx);
 	}
-	let at_idx = rindex(rest, '@');
-	if (at_idx < 0) return null;
-	let userinfo = url_decode(substr(rest, 0, at_idx));
-	let hostport = substr(rest, at_idx + 1);
+	return { body: body, query: query, frag: frag };
+}
+
+function parse_host_port(hostport) {
+	let s = trim(string(hostport ?? ''));
+	if (s === '')
+		return null;
 	let host = '';
-	let port = 443;
-	if (substr(hostport, 0, 1) == '[') {
-		let rb = index(hostport, ']');
-		if (rb < 0) return null;
-		host = substr(hostport, 1, rb - 1);
-		let pstr = substr(hostport, rb + 1);
-		if (substr(pstr, 0, 1) == ':') port = int(substr(pstr, 1));
+	let port_str = '';
+	if (substr(s, 0, 1) === '[') {
+		let close = index(s, ']');
+		if (close < 0)
+			return null;
+		host = substr(s, 1, close - 1);
+		if (substr(s, close + 1, 1) === ':')
+			port_str = substr(s, close + 2);
 	} else {
-		let c_idx = rindex(hostport, ':');
-		if (c_idx >= 0) {
-			host = substr(hostport, 0, c_idx);
-			port = int(substr(hostport, c_idx + 1));
-		} else {
-			host = hostport;
-		}
+		let colon = rindex(s, ':');
+		if (colon <= 0)
+			return null;
+		host = substr(s, 0, colon);
+		port_str = substr(s, colon + 1);
 	}
-	if (length(host) == 0 || port <= 0) return null;
-	return { userinfo, host, port, query, remark };
+	let port = int(port_str);
+	if (host === '' || port < 1 || port > 65535)
+		return null;
+	return { address: host, port: string(port) };
 }
 
 function parse_vmess(line) {
-	let raw = safe_b64dec(substr(line, 8));
-	if (!raw) return null;
-	let j = null;
+	let raw_b64 = substr(line, 8);
+	let decoded = base64_decode(raw_b64);
+	if (decoded === '')
+		return null;
+	let obj = null;
 	try {
-		j = json(raw);
+		obj = json(decoded);
 	} catch (e) {
 		return null;
 	}
-	if (type(j) != 'object' || !j.add || !j.id) return null;
-	let net = lc(j.net || 'tcp');
-	if (net == 'raw') net = 'tcp';
-	if (net != 'tcp' && net != 'ws' && net != 'grpc' && net != 'httpupgrade') net = 'tcp';
-	let sec = (lc(j.tls || '') == 'tls') ? 'tls' : 'none';
+	if (type(obj) !== 'object')
+		return null;
+
+	let addr = trim(string(obj.add ?? ''));
+	let port = int(obj.port ?? 0);
+	let uuid = trim(string(obj.id ?? ''));
+	if (addr === '' || port < 1 || port > 65535 || uuid === '')
+		return null;
+
+	let net = normalize_net(obj.net);
+	let sec = (lc(string(obj.tls ?? '')) === 'tls') ? 'tls' : 'none';
+	let host = trim(string(obj.host ?? ''));
+	let path = trim(string(obj.path ?? '/'));
+	if (path === '')
+		path = '/';
+
 	return {
-		name: trim(j.ps || `${j.add}:${j.port || 443}`),
+		remark: trim(string(obj.ps ?? '')) || `${addr}:${port}`,
 		protocol: 'vmess',
-		address: trim('' + j.add),
-		port: '' + (int(j.port) || 443),
-		uuid: trim('' + j.id),
-		alter_id: '' + (int(j.aid) || 0),
-		security_method: trim(j.scy || 'auto'),
+		address: addr,
+		port: string(port),
+		uuid: uuid,
+		alter_id: string(int(obj.aid ?? 0)),
+		security_method: trim(string(obj.scy ?? 'auto')) || 'auto',
 		network: net,
 		security: sec,
-		ws_path: trim(j.path || '/'),
-		ws_host: trim(j.host || ''),
-		grpc_service_name: (net == 'grpc') ? trim(j.path || '') : '',
-		tls_sni: trim(j.sni || j.host || ''),
-		tls_fp: trim(j.fp || ''),
-		tls_alpn: trim(j.alpn || '')
+		ws_path: (net === 'ws' || net === 'httpupgrade') ? path : '/',
+		ws_host: (net === 'ws' || net === 'httpupgrade') ? host : '',
+		grpc_service_name: (net === 'grpc') ? path : '',
+		tls_sni: trim(string(obj.sni ?? host ?? addr)),
+		tls_fp: '',
+		tls_alpn: '',
+		tls_insecure: '0'
 	};
 }
 
-function parse_vless(line) {
-	let p = parse_url_parts(substr(line, 8));
-	if (!p) return null;
-	let q = p.query;
-	let net = lc(q.type || q.net || 'tcp');
-	if (net == 'raw') net = 'tcp';
-	if (net != 'tcp' && net != 'ws' && net != 'grpc' && net != 'httpupgrade') net = 'tcp';
-	let sec = lc(q.security || 'none');
-	if (sec != 'tls' && sec != 'reality') sec = 'none';
-	return {
-		name: trim(p.remark || `${p.host}:${p.port}`),
-		protocol: 'vless',
-		address: p.host,
-		port: '' + p.port,
-		uuid: trim(p.userinfo),
-		flow: trim(q.flow || ''),
-		encryption: trim(q.encryption || 'none') || 'none',
-		network: net,
-		security: sec,
-		ws_path: trim(q.path || '/'),
-		ws_host: trim(q.host || ''),
-		grpc_service_name: trim(q.servicename || ''),
-		tls_sni: trim(q.sni || q.host || ''),
-		tls_fp: trim(q.fp || ''),
-		tls_alpn: trim(q.alpn || ''),
-		tls_insecure: (q.allowinsecure == '1' || q.insecure == '1') ? '1' : '0',
-		reality_pbk: trim(q.pbk || ''),
-		reality_sid: trim(q.sid || ''),
-		reality_spx: trim(q.spx || '')
-	};
-}
+function parse_vless_or_trojan(line, proto) {
+	let prefix = proto + '://';
+	let rest = substr(line, length(prefix));
+	let p = split_uri(rest);
+	let at = index(p.body, '@');
+	if (at <= 0)
+		return null;
 
-function parse_trojan(line) {
-	let p = parse_url_parts(substr(line, 9));
-	if (!p) return null;
+	let auth = url_decode(substr(p.body, 0, at));
+	let hp = parse_host_port(substr(p.body, at + 1));
+	if (!hp || auth === '')
+		return null;
+
 	let q = p.query;
-	let net = lc(q.type || q.net || 'tcp');
-	if (net == 'raw') net = 'tcp';
-	if (net != 'tcp' && net != 'ws' && net != 'grpc' && net != 'httpupgrade') net = 'tcp';
-	let sec = lc(q.security || 'tls');
-	if (sec != 'none' && sec != 'reality') sec = 'tls';
-	return {
-		name: trim(p.remark || `${p.host}:${p.port}`),
-		protocol: 'trojan',
-		address: p.host,
-		port: '' + p.port,
-		password: trim(p.userinfo),
+	let net = normalize_net(q.type);
+	let sec = normalize_sec(q.security);
+	let path = q.path || '/';
+	let host = q.host || '';
+	let service_name = q.servicename || q['service-name'] || '';
+
+	let node = {
+		remark: p.frag || `${hp.address}:${hp.port}`,
+		protocol: proto,
+		address: hp.address,
+		port: hp.port,
 		network: net,
 		security: sec,
-		ws_path: trim(q.path || '/'),
-		ws_host: trim(q.host || ''),
-		grpc_service_name: trim(q.servicename || ''),
-		tls_sni: trim(q.sni || q.peer || q.host || ''),
-		tls_fp: trim(q.fp || ''),
-		tls_alpn: trim(q.alpn || ''),
-		tls_insecure: (q.allowinsecure == '1' || q.insecure == '1') ? '1' : '0',
-		reality_pbk: trim(q.pbk || ''),
-		reality_sid: trim(q.sid || ''),
-		reality_spx: trim(q.spx || '')
+		ws_path: path,
+		ws_host: host,
+		grpc_service_name: service_name,
+		tls_sni: q.sni || q.peer || '',
+		tls_fp: q.fp || '',
+		tls_alpn: q.alpn || '',
+		tls_insecure: (q.allowinsecure === '1' || lc(q.allowinsecure) === 'true') ? '1' : '0',
+		reality_pbk: q.pbk || '',
+		reality_sid: q.sid || '',
+		reality_spx: q.spx || '/'
 	};
+
+	if (proto === 'vless') {
+		node.uuid = auth;
+		node.encryption = q.encryption || 'none';
+		node.flow = q.flow || '';
+	} else {
+		node.password = auth;
+	}
+
+	return node;
 }
 
 function parse_ss(line) {
-	let body = substr(line, 5);
-	let remark = '';
-	let hash_idx = index(body, '#');
-	if (hash_idx >= 0) {
-		remark = url_decode(substr(body, hash_idx + 1));
-		body = substr(body, 0, hash_idx);
-	}
+	let rest = substr(line, 5);
+	let p = split_uri(rest);
 	let method = '';
 	let password = '';
-	let host = '';
-	let port = 0;
+	let hp = null;
 
-	let at_idx = rindex(body, '@');
-	if (at_idx >= 0) {
-		// SIP002: base64(method:password)@host:port
-		let enc_part = substr(body, 0, at_idx);
-		let dec = safe_b64dec(enc_part) || url_decode(enc_part);
-		let c = index(dec, ':');
-		if (c <= 0) return null;
-		method = substr(dec, 0, c);
-		password = substr(dec, c + 1);
-		let hp = substr(body, at_idx + 1);
-		let q_idx = index(hp, '?');
-		if (q_idx >= 0) hp = substr(hp, 0, q_idx);
-		let colon = rindex(hp, ':');
-		if (colon <= 0) return null;
-		host = replace(substr(hp, 0, colon), /^\[|\]$/g, '');
-		port = int(substr(hp, colon + 1));
+	let at = rindex(p.body, '@');
+	if (at > 0) {
+		let userinfo = substr(p.body, 0, at);
+		hp = parse_host_port(substr(p.body, at + 1));
+		if (index(userinfo, ':') < 0)
+			userinfo = base64_decode(userinfo);
+		let colon = index(userinfo, ':');
+		if (colon > 0) {
+			method = trim(substr(userinfo, 0, colon));
+			password = substr(userinfo, colon + 1);
+		}
 	} else {
-		// Legacy: base64(method:password@host:port)
-		let dec = safe_b64dec(body);
-		if (!dec) return null;
-		let at2 = rindex(dec, '@');
-		if (at2 < 0) return null;
-		let mp = substr(dec, 0, at2);
-		let c = index(mp, ':');
-		if (c <= 0) return null;
-		method = substr(mp, 0, c);
-		password = substr(mp, c + 1);
-		let hp = substr(dec, at2 + 1);
-		let colon = rindex(hp, ':');
-		if (colon <= 0) return null;
-		host = replace(substr(hp, 0, colon), /^\[|\]$/g, '');
-		port = int(substr(hp, colon + 1));
+		let decoded = base64_decode(p.body);
+		let at2 = rindex(decoded, '@');
+		if (at2 > 0) {
+			let userinfo = substr(decoded, 0, at2);
+			hp = parse_host_port(substr(decoded, at2 + 1));
+			let colon = index(userinfo, ':');
+			if (colon > 0) {
+				method = trim(substr(userinfo, 0, colon));
+				password = substr(userinfo, colon + 1);
+			}
+		}
 	}
-	if (length(host) == 0 || port <= 0 || length(method) == 0) return null;
+
+	if (!hp || method === '' || password === '')
+		return null;
+
 	return {
-		name: trim(remark || `${host}:${port}`),
+		remark: p.frag || `${hp.address}:${hp.port}`,
 		protocol: 'shadowsocks',
-		address: host,
-		port: '' + port,
+		address: hp.address,
+		port: hp.port,
 		ss_method: method,
 		password: password,
 		network: 'tcp',
@@ -237,117 +315,183 @@ function parse_ss(line) {
 	};
 }
 
-function parse_link(line) {
-	line = trim(line);
-	if (length(line) == 0) return null;
-	if (substr(line, 0, 8) == 'vmess://') return parse_vmess(line);
-	if (substr(line, 0, 8) == 'vless://') return parse_vless(line);
-	if (substr(line, 0, 9) == 'trojan://') return parse_trojan(line);
-	if (substr(line, 0, 5) == 'ss://') return parse_ss(line);
-	return null;
-}
+function parse_nodes(raw_text) {
+	let text = trim(string(raw_text ?? ''));
+	if (text === '')
+		return [];
 
-function is_http_url(url) {
-	return match('' + url, /^https?:\/\/[A-Za-z0-9._~:\/?#\[\]@!$&'()*+,;=\-%]+$/);
-}
-
-function fetch_url(url) {
-	if (!is_http_url(url))
-		return null;
-	let q = shell_quote(url);
-	let fp = popen(`curl -fsSL --max-time 25 --connect-timeout 10 ${q} 2>/dev/null || uclient-fetch -qO- -T 25 ${q} 2>/dev/null`, 'r');
-	if (!fp) return null;
-	let data = fp.read('all');
-	fp.close();
-	return data;
-}
-
-function valid_node(n) {
-	if (!n || type(n) != 'object') return false;
-	let proto = lc(n.protocol || '');
-	let addr = trim(n.address || '');
-	let port = int(n.port);
-	if (length(addr) == 0 || port <= 0 || port > 65535) return false;
-	if (proto == 'vmess' || proto == 'vless')
-		return length(trim(n.uuid || '')) > 0;
-	if (proto == 'trojan')
-		return length(trim(n.password || '')) > 0;
-	if (proto == 'shadowsocks')
-		return length(trim(n.password || '')) > 0 && length(trim(n.ss_method || '')) > 0;
-	return false;
-}
-
-function update_one_sub(uci, sub_id) {
-	let s = uci.get_all('manaray', sub_id);
-	if (!s || !s.url || length(trim(s.url)) == 0) {
-		return { ok: false, id: sub_id, error: 'Empty subscription URL' };
-	}
-	let raw = fetch_url(trim(s.url));
-	if (!raw || length(trim(raw)) == 0) {
-		return { ok: false, id: sub_id, error: 'Failed to download subscription (or invalid URL scheme; only http/https allowed)' };
-	}
-	let decoded = replace('' + raw, /^\uFEFF/, '');
-	if (index(decoded, '://') < 0) {
-		let b = safe_b64dec(decoded);
-		if (b && index(b, '://') >= 0) decoded = b;
-	}
+	let has_scheme = (match(text, /(?:vmess|vless|trojan|ss):\/\//i) != null);
+	let expanded = has_scheme ? text : base64_decode(text);
+	if (expanded === '')
+		expanded = text;
 
 	let nodes = [];
-	let skipped = 0;
-	for (let line in split(decoded, /[\r\n]+/)) {
-		let n = parse_link(line);
-		if (!n) continue;
-		if (valid_node(n)) push(nodes, n);
-		else skipped++;
+	for (let raw_line in split(expanded, /\r?\n/)) {
+		let line = trim(raw_line);
+		if (line === '')
+			continue;
+		let lower = lc(line);
+		let node = null;
+		if (index(lower, 'vmess://') === 0)
+			node = parse_vmess(line);
+		else if (index(lower, 'vless://') === 0)
+			node = parse_vless_or_trojan(line, 'vless');
+		else if (index(lower, 'trojan://') === 0)
+			node = parse_vless_or_trojan(line, 'trojan');
+		else if (index(lower, 'ss://') === 0)
+			node = parse_ss(line);
+
+		if (node)
+			push(nodes, node);
 	}
-	if (length(nodes) == 0) {
-		return { ok: false, id: sub_id, error: 'No supported nodes found (vmess/vless/trojan/ss)', skipped: skipped };
+	return nodes;
+}
+
+function fetch_subscription(url, sub_id) {
+	fs.mkdir(RUNTIME_DIR);
+	let tmp_file = `${RUNTIME_DIR}/sub_${sub_id}.tmp`;
+	let cmd = '';
+
+	if (fs.stat('/usr/bin/curl')) {
+		cmd = sprintf(
+			'curl -fsSL --connect-timeout 15 --max-time 60 --max-filesize %d -o %s %s',
+			MAX_SUB_BYTES,
+			shell_quote(tmp_file),
+			shell_quote(url)
+		);
+	} else if (fs.stat('/bin/uclient-fetch') || fs.stat('/usr/bin/uclient-fetch')) {
+		cmd = sprintf(
+			'uclient-fetch -q -T 60 -O %s %s',
+			shell_quote(tmp_file),
+			shell_quote(url)
+		);
+	} else {
+		return { ok: false, err: '未检测到 curl 或 uclient-fetch' };
 	}
 
-	// Remove old nodes imported from this subscription only
-	let old_ids = [];
-	uci.foreach('manaray', 'node', (sec) => {
-		if (sec.sub_id == sub_id) push(old_ids, sec['.name']);
+	let rc = system(cmd + ' >/dev/null 2>&1');
+	let st = fs.stat(tmp_file);
+	if (rc !== 0 || !st || st.type !== 'file' || (st.size ?? 0) === 0 || (st.size ?? 0) > MAX_SUB_BYTES) {
+		if (st)
+			fs.unlink(tmp_file);
+		return { ok: false, err: '拉取订阅失败或内容为空/超限' };
+	}
+
+	let content = fs.readfile(tmp_file) ?? '';
+	fs.unlink(tmp_file);
+	return { ok: true, content: content };
+}
+
+function now_timestamp() {
+	let tmp = `${RUNTIME_DIR}/ts.tmp`;
+	fs.mkdir(RUNTIME_DIR);
+	let rc = system(`date "+%Y-%m-%d %H:%M" >${shell_quote(tmp)} 2>/dev/null`);
+	let ts = '';
+	if (rc === 0 && fs.stat(tmp))
+		ts = trim(fs.readfile(tmp) ?? '');
+	if (fs.stat(tmp))
+		fs.unlink(tmp);
+	return ts !== '' ? ts : 'updated';
+}
+
+function update_one_sub(cursor, sub_id, sub_cfg) {
+	let enabled = string(sub_cfg.enabled ?? '1');
+	let url = trim(string(sub_cfg.url ?? ''));
+	if (enabled === '0')
+		return { ok: false, err: `订阅 ${sub_id} 已禁用` };
+	if (!is_http_url(url))
+		return { ok: false, err: `订阅 ${sub_id} 地址无效（仅允许 http/https）` };
+
+	let fetched = fetch_subscription(url, sub_id);
+	if (!fetched.ok)
+		return { ok: false, err: fetched.err };
+
+	let parsed = parse_nodes(fetched.content);
+	if (length(parsed) === 0)
+		return { ok: false, err: '未解析出有效节点，已保留原有节点' };
+
+	let old_nodes = [];
+	cursor.foreach(NAME, 'node', function(s) {
+		if (s.sub_id === sub_id && s['.name'])
+			push(old_nodes, s['.name']);
 	});
-	for (let oid in old_ids) {
-		uci.delete('manaray', oid);
-	}
+	for (let name in old_nodes)
+		cursor.delete(NAME, name);
 
-	let sub_prefix = trim(s.name || '');
-	for (let n in nodes) {
-		let sid = uci.add('manaray', 'node');
-		let display_name = length(sub_prefix) > 0 ? `[${sub_prefix}] ${n.name}` : n.name;
-		uci.set('manaray', sid, 'name', display_name);
-		uci.set('manaray', sid, 'sub_id', sub_id);
-		for (let k, v in n) {
-			if (k != 'name' && v != null && v != '') {
-				uci.set('manaray', sid, k, v);
-			}
+	let imported = 0;
+	for (let node in parsed) {
+		let sec_name = cursor.add(NAME, 'node');
+		if (!sec_name)
+			continue;
+		cursor.set(NAME, sec_name, 'sub_id', sub_id);
+		cursor.set(NAME, sec_name, 'source', 'subscribe');
+		for (let k, v in node) {
+			if (v != null && string(v) !== '')
+				cursor.set(NAME, sec_name, k, string(v));
 		}
+		imported++;
 	}
 
-	let now_fp = popen('date "+%Y-%m-%d %H:%M:%S"', 'r');
-	let now = now_fp ? trim(now_fp.read('all')) : '';
-	if (now_fp) now_fp.close();
+	let ts = now_timestamp();
+	cursor.set(NAME, sub_id, 'node_count', string(imported));
+	cursor.set(NAME, sub_id, 'last_update', ts);
+	cursor.commit(NAME);
 
-	uci.set('manaray', sub_id, 'node_count', '' + length(nodes));
-	uci.set('manaray', sub_id, 'last_update', now);
-
-	return { ok: true, id: sub_id, count: length(nodes), last_update: now };
+	system(sprintf('logger -t manaray-sub %s', shell_quote(`订阅 ${sub_id} 更新成功，导入 ${imported} 个节点`)));
+	return { ok: true, count: imported, updated: ts };
 }
 
-let target = ARGV[0] || '';
-let uci = cursor();
-let results = [];
+function main() {
+	let mode = lc(trim(string(ARGV[0] ?? '')));
+	let target_id = trim(string(ARGV[1] ?? ''));
+	let cursor = uci.cursor();
 
-if (length(target) > 0) {
-	push(results, update_one_sub(uci, target));
-} else {
-	uci.foreach('manaray', 'subscribe', (s) => {
-		if (s.enabled == '0') return;
-		push(results, update_one_sub(uci, s['.name']));
-	});
+	if (mode === 'update') {
+		if (!is_valid_id(target_id)) {
+			warn('无效的订阅 ID\n');
+			return 2;
+		}
+		let sub_cfg = cursor.get_all(NAME, target_id);
+		if (!sub_cfg || sub_cfg['.type'] !== 'subscribe') {
+			warn('订阅不存在\n');
+			return 2;
+		}
+		let res = update_one_sub(cursor, target_id, sub_cfg);
+		if (!res.ok) {
+			warn(res.err + '\n');
+			return 1;
+		}
+		print(`imported=${res.count} updated=${res.updated}\n`);
+		return 0;
+	}
+
+	if (mode === 'update-all') {
+		let subs = [];
+		cursor.foreach(NAME, 'subscribe', function(s) {
+			if (s['.name'] && string(s.enabled ?? '1') !== '0')
+				push(subs, { id: s['.name'], cfg: s });
+		});
+
+		if (length(subs) === 0) {
+			print('no enabled subscriptions\n');
+			return 0;
+		}
+
+		let ok_cnt = 0;
+		let fail_cnt = 0;
+		for (let item in subs) {
+			let res = update_one_sub(cursor, item.id, item.cfg);
+			if (res.ok)
+				ok_cnt++;
+			else
+				fail_cnt++;
+		}
+		print(`ok=${ok_cnt} fail=${fail_cnt}\n`);
+		return (ok_cnt > 0 || fail_cnt === 0) ? 0 : 1;
+	}
+
+	warn('用法: sub_update.uc <update <sub_id>|update-all>\n');
+	return 2;
 }
 
-uci.commit('manaray');
-print(sprintf('%J\n', { results: results }));
+exit(main());

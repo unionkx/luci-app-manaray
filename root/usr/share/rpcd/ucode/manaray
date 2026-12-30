@@ -1,325 +1,526 @@
+#!/usr/bin/env ucode
 'use strict';
 
-import { popen, stat, access } from 'fs';
-import { cursor } from 'uci';
+import * as fs from 'fs';
+import * as uci from 'uci';
 
-function run_cmd(cmd) {
-	let fp = popen(cmd, 'r');
-	if (!fp) return '';
-	let out = fp.read('all') || '';
-	fp.close();
-	return out;
+const NAME = 'manaray';
+const RUNTIME_DIR = '/var/etc/manaray';
+const CONFIG_JSON = `${RUNTIME_DIR}/config.json`;
+const GEN_ERR_FILE = `${RUNTIME_DIR}/gen.err`;
+const TEST_LOG_FILE = `${RUNTIME_DIR}/test.log`;
+const TPROXY_STATE_FILE = `${RUNTIME_DIR}/tproxy.state`;
+const INIT_SCRIPT = '/etc/init.d/manaray';
+const SUB_SCRIPT = '/usr/libexec/manaray/sub_update.uc';
+const GEO_SCRIPT = '/usr/libexec/manaray/geo_update.uc';
+const DEFAULT_XRAY_BIN = '/usr/bin/xray';
+const DEFAULT_ASSET_DIR = '/usr/share/xray';
+
+const ALLOWED_ACTIONS = {
+	start: true,
+	stop: true,
+	restart: true,
+	reload: true,
+	enable: true,
+	disable: true
+};
+
+const ALLOWED_LOG_FILES = {
+	xray: 'xray',
+	manaray: 'manaray',
+	config: 'config',
+	generr: 'generr',
+	testlog: 'testlog'
+};
+
+const ALLOWED_GEO_SOURCES = {
+	'xray-rules-dat': true,
+	'domain-list-community': true
+};
+
+function is_valid_id(id) {
+	if (type(id) !== 'string')
+		return false;
+	let s = trim(id);
+	if (length(s) === 0 || length(s) > 64)
+		return false;
+	return match(s, /^[A-Za-z0-9_-]+$/) != null;
+}
+
+function clamp_lines(lines) {
+	let n = int(lines);
+	if (n == null || n != n)
+		return 100;
+	if (n < 10)
+		return 10;
+	if (n > 500)
+		return 500;
+	return n;
 }
 
 function shell_quote(s) {
-	return "'" + replace('' + s, /'/g, "'\\''") + "'";
+	return "'" + replace(string(s), /'/g, "'\\''") + "'";
 }
 
-function is_exec(path) {
-	if (!path || length(trim('' + path)) == 0) return false;
-	try {
-		return access('' + path, 'x');
-	} catch (e) {
-		return false;
-	}
+function read_file_safe(path) {
+	let st = fs.stat(path);
+	if (!st || st.type !== 'file')
+		return '';
+	let content = fs.readfile(path);
+	return content ?? '';
 }
 
-function resolve_xray_bin(uci) {
-	let g = uci.get_all('manaray', 'global') || {};
-	let cand = trim(g.xray_bin || '/usr/bin/xray');
-	if (is_exec(cand)) return cand;
-	let defaults = ['/usr/bin/xray', '/usr/local/bin/xray'];
-	for (let p in defaults) {
-		if (is_exec(p)) return p;
-	}
-	return cand;
+function tail_text(text, max_lines) {
+	if (!text || text === '')
+		return '';
+	let lines = split(replace(text, /\r\n/g, '\n'), '\n');
+	if (length(lines) > 0 && lines[length(lines) - 1] === '')
+		pop(lines);
+	let start = length(lines) > max_lines ? (length(lines) - max_lines) : 0;
+	let sliced = slice(lines, start);
+	return join('\n', sliced);
 }
 
-function get_status() {
-	let uci = cursor();
-	let g = uci.get_all('manaray', 'global') || {};
-	let cur_id = g.current_node || '';
-	let cur_node = (length(cur_id) > 0) ? uci.get_all('manaray', cur_id) : null;
-
-	let xray_bin = resolve_xray_bin(uci);
-	let xray_pid = trim(run_cmd("pgrep -f 'xray run -c /var/etc/manaray/config.json' 2>/dev/null | head -n1"));
-	if (length(xray_pid) == 0)
-		xray_pid = trim(run_cmd('pidof xray 2>/dev/null | awk "{print \\$1}"'));
-	let running = length(xray_pid) > 0;
-	let ver_line = is_exec(xray_bin) ? trim(run_cmd(shell_quote(xray_bin) + ' version 2>/dev/null | head -n 1')) : '';
-	let tproxy_active = trim(run_cmd('nft list table inet manaray_tproxy >/dev/null 2>&1 && echo 1 || echo 0')) == '1';
-	let route_table = '' + (g.route_table || '100');
-	let route_v4 = trim(run_cmd("ip rule show 2>/dev/null | grep -qE 'lookup " + route_table + "([[:space:]]|$)' && echo 1 || echo 0")) == '1';
-	let route_v6 = trim(run_cmd("ip -6 rule show 2>/dev/null | grep -qE 'lookup " + route_table + "([[:space:]]|$)' && echo 1 || echo 0")) == '1';
-	let asset_dir = g.asset_dir || '/usr/share/xray';
-	let has_geosite = (stat(asset_dir + '/geosite.dat') != null);
-	let has_geoip = (stat(asset_dir + '/geoip.dat') != null);
-	let pmode = g.proxy_mode || 'tproxy';
-	let etp = '1';
-	if (pmode == 'none' || pmode == 'off' || pmode == 'disabled' || pmode == '0') {
-		etp = '0';
-	} else if (pmode != 'tproxy' && pmode != 'redirect') {
-		pmode = 'tproxy';
-		etp = '1';
-	}
-	// Compat: legacy-only configs where proxy_mode is absent.
-	if ((g.proxy_mode == null || g.proxy_mode == '') && g.enable_transparent != null && g.enable_transparent != '')
-		etp = ('' + g.enable_transparent) == '1' ? '1' : '0';
-	let ipv6_proxy = etp == '1' ? (g.ipv6_proxy || '0') : '0';
-
-	let node_count = 0;
-	uci.foreach('manaray', 'node', () => { node_count++; });
-	let deps_missing = trim(run_cmd('/usr/libexec/manaray/dep_check.sh check 2>/dev/null | tr "\n" " "'));
-
+function exec_capture(cmd) {
+	let tmp_out = `${RUNTIME_DIR}/rpc_cmd.out`;
+	fs.mkdir(RUNTIME_DIR);
+	let full = sprintf('%s >%s 2>&1', cmd, shell_quote(tmp_out));
+	let code = system(full);
+	let output = read_file_safe(tmp_out);
+	if (fs.stat(tmp_out))
+		fs.unlink(tmp_out);
 	return {
-		enabled: g.enabled || '0',
-		enable_tproxy: etp,
-		enable_transparent: etp,
-		ipv6_proxy: ipv6_proxy,
-		proxy_mode: g.proxy_mode || 'tproxy',
-		current_node: cur_id,
-		current_node_name: cur_node ? (cur_node.name || cur_node.address || cur_id) : '',
-		current_node_addr: cur_node ? ((cur_node.address || '') + ':' + (cur_node.port || '')) : '',
-		running: running,
-		pid: xray_pid,
-		xray_bin: xray_bin,
-		xray_version: ver_line,
-		tproxy_active: tproxy_active,
-		route_v4: route_v4,
-		route_v6: route_v6,
-		geosite: has_geosite,
-		geoip: has_geoip,
-		has_geosite: has_geosite,
-		has_geoip: has_geoip,
-		route_v4_active: route_v4,
-		route_v6_active: route_v6,
-		socks_port: g.socks_port || '10808',
-		tproxy_port: g.tproxy_port || '10809',
-		asset_dir: asset_dir,
-		nodes_count: node_count,
-		node_count: node_count,
-		deps_missing: deps_missing
+		code: code,
+		output: trim(output)
 	};
 }
 
-function test_proxy() {
-	let uci = cursor();
-	let g = uci.get_all('manaray', 'global') || {};
-	let port = int(g.socks_port || '10808');
-	if (port <= 0 || port > 65535) port = 10808;
-	let res = trim(run_cmd("curl -s -o /dev/null -w '%{http_code}|%{time_total}' --max-time 8 --socks5-hostname 127.0.0.1:" + port + " https://www.gstatic.com/generate_204 2>/dev/null"));
-	let parts = split(res, '|');
-	let code = parts[0] || '000';
-	let time = parts[1] || '0';
-	let ok = (code == '204' || code == '200');
+function find_xray_pid(xray_bin) {
+	let res = exec_capture('pgrep -f ' + shell_quote(xray_bin) + ' | head -n 1');
+	if (res.code === 0 && res.output !== '') {
+		let pid = int(split(res.output, /\s+/)[0]);
+		if (pid > 0)
+			return pid;
+	}
+	let ps = exec_capture("ps | awk '/[x]ray run -c \\/var\\/etc\\/manaray\\/config\\.json/{print $1; exit}'");
+	if (ps.code === 0 && ps.output !== '') {
+		let pid = int(ps.output);
+		if (pid > 0)
+			return pid;
+	}
+	return 0;
+}
+
+function get_xray_version(xray_bin) {
+	if (!fs.stat(xray_bin))
+		return '未安装';
+	let res = exec_capture(shell_quote(xray_bin) + ' version 2>/dev/null | head -n 1');
+	return (res.code === 0 && res.output !== '') ? res.output : '未知版本';
+}
+
+function resolve_asset_dir(global_cfg) {
+	let dir = trim(string(global_cfg.asset_dir ?? DEFAULT_ASSET_DIR));
+	if (dir === '')
+		dir = DEFAULT_ASSET_DIR;
+	if (fs.stat(`${dir}/geoip.dat`) || fs.stat(`${dir}/geosite.dat`))
+		return dir;
+	if (fs.stat('/usr/share/v2ray/geoip.dat') || fs.stat('/usr/share/v2ray/geosite.dat'))
+		return '/usr/share/v2ray';
+	return dir;
+}
+
+function geo_file_info(path) {
+	let st = fs.stat(path);
+	if (!st || st.type !== 'file')
+		return { exists: false, size: 0, mtime: 0 };
+	return {
+		exists: true,
+		size: st.size ?? 0,
+		mtime: st.mtime ?? 0
+	};
+}
+
+function count_uci_sections(cursor, section_type) {
+	let count = 0;
+	cursor.foreach(NAME, section_type, function() {
+		count++;
+	});
+	return count;
+}
+
+function normalize_sub_result(sub_id, raw_code, raw_output, cursor) {
+	let sub_cfg = (sub_id && is_valid_id(sub_id)) ? cursor.get_all(NAME, sub_id) : null;
+	let node_count = sub_cfg ? int(sub_cfg.node_count ?? 0) : 0;
+	let updated = sub_cfg ? string(sub_cfg.last_update ?? '') : '';
+	let ok = (raw_code === 0);
+	let msg = ok ? '订阅更新完成' : (raw_output !== '' ? raw_output : '订阅更新失败');
+	msg = replace(msg, /https?:\/\/[^\s'"]+/g, '[REDACTED_URL]');
 	return {
 		ok: ok,
-		http_code: code,
-		time_seconds: time,
-		latency_ms: int(parseFloat(time) * 1000),
-		port: '' + port
+		code: raw_code,
+		sub_id: sub_id ?? '',
+		count: node_count,
+		updated: updated,
+		message: msg
 	};
 }
 
-function tail_log(file, lines) {
-	let n = int(lines || 80);
-	if (n < 10) n = 10;
-	if (n > 500) n = 500;
-	let cmd = '';
-	switch (file) {
-	case 'xray':
-		cmd = `logread -e xray 2>/dev/null | tail -n ${n}`;
-		break;
-	case 'manaray':
-		cmd = `logread -e manaray 2>/dev/null | tail -n ${n}`;
-		break;
-	case 'config':
-		cmd = `tail -n ${n} /var/etc/manaray/config.json 2>/dev/null`;
-		break;
-	case 'generr':
-		cmd = `tail -n ${n} /var/etc/manaray/gen.err 2>/dev/null`;
-		break;
-	case 'testlog':
-		cmd = `tail -n ${n} /var/etc/manaray/test.log 2>/dev/null`;
-		break;
-	default:
-		return { log: 'Unknown log type' };
+function trigger_reload_best_effort() {
+	let enabled = trim(string((uci.cursor().get(NAME, 'global', 'enabled')) ?? '0'));
+	if (enabled === '1') {
+		system(shell_quote(INIT_SCRIPT) + ' reload >/dev/null 2>&1');
 	}
-	return { log: run_cmd(cmd) };
-}
-
-function get_logs(lines) {
-	let n = int(lines || 150);
-	if (n < 10) n = 10;
-	if (n > 500) n = 500;
-	let generr = trim(run_cmd(`tail -n ${n} /var/etc/manaray/gen.err 2>/dev/null`));
-	let testlog = trim(run_cmd(`tail -n ${n} /var/etc/manaray/test.log 2>/dev/null`));
-	let last_error = '';
-	if (length(generr) > 0 && length(testlog) > 0)
-		last_error = "=== gen.err ===\n" + generr + "\n\n=== test.log ===\n" + testlog;
-	else
-		last_error = generr || testlog || '';
-	return {
-		last_error: last_error,
-		xray_log: run_cmd(`logread -e xray 2>/dev/null | tail -n ${n}`),
-		service_log: run_cmd(`logread -e manaray 2>/dev/null | tail -n ${n}`)
-	};
-}
-
-function service_action(action) {
-	let allowed = {
-		start: '/etc/init.d/manaray start',
-		stop: '/etc/init.d/manaray stop',
-		restart: '/etc/init.d/manaray restart',
-		reload: '/etc/init.d/manaray reload',
-		enable: '/etc/init.d/manaray enable',
-		disable: '/etc/init.d/manaray disable'
-	};
-	let cmd = allowed[action];
-	if (!cmd) return { ok: false, error: 'Invalid action' };
-	let out = run_cmd(cmd + ' >/tmp/manaray-svc.log 2>&1; echo __RC__$?__');
-	let ok = index(out, '__RC__0__') >= 0;
-	return { ok: ok, action: action, output: run_cmd('tail -n 20 /tmp/manaray-svc.log 2>/dev/null') };
-}
-
-function update_subscribe(sub_id) {
-	let id = '' + (sub_id ?? '');
-	if (length(id) > 64 || !match(id, /^[A-Za-z0-9_@.-]*$/))
-		return { ok: false, error: 'Invalid subscription id' };
-	let cmd = `/usr/bin/ucode /usr/libexec/manaray/sub_update.uc ${shell_quote(id)} 2>&1`;
-	let out = run_cmd(cmd);
-	let j = null;
-	try { j = json(out); } catch (e) { j = null; }
-	if (j) {
-		// sub_update.uc returns {results:[...]}; normalize single-result for UI callers
-		if (type(j.results) == 'array' && length(j.results) == 1) {
-			let r = j.results[0];
-			r.results = j.results;
-			return r;
-		}
-		return j;
-	}
-	return { ok: false, error: trim(out) || 'Subscription update failed' };
-}
-
-function clear_sub_nodes(sub_id) {
-	let uci = cursor();
-	let ids = [];
-	uci.foreach('manaray', 'node', (s) => {
-		if (!sub_id || s.sub_id == sub_id) push(ids, s['.name']);
-	});
-	for (let id in ids) {
-		uci.delete('manaray', id);
-	}
-
-	if (sub_id && length('' + sub_id) > 0) {
-		if (uci.get('manaray', sub_id) != null) {
-			uci.set('manaray', sub_id, 'node_count', '0');
-			uci.set('manaray', sub_id, 'last_update', '');
-		}
-	} else {
-		uci.foreach('manaray', 'subscribe', (s) => {
-			uci.set('manaray', s['.name'], 'node_count', '0');
-			uci.set('manaray', s['.name'], 'last_update', '');
-		});
-	}
-
-	uci.commit('manaray');
-	return { ok: true, removed: length(ids) };
-}
-
-function update_geo(kind) {
-	if (kind != 'geoip' && kind != 'geosite')
-		return { ok: false, error: 'Invalid Geo data type' };
-	let uci = cursor();
-	let g = uci.get_all('manaray', 'global') || {};
-	let asset_dir = g.asset_dir || '/usr/share/xray';
-	let source = uci.get('manaray', 'rules', 'geo_source') || 'xray-rules-dat';
-	if (source != 'xray-rules-dat' && source != 'domain-list-community')
-		return { ok: false, error: 'Invalid Geo update source' };
-
-	// avoid concurrent runs
-	let running = trim(run_cmd('pgrep -f "/usr/libexec/manaray/geo_update.uc" >/dev/null 2>&1 && echo 1 || echo 0'));
-	if (running == '1')
-		return { ok: false, running: true, error: 'Geo update already running' };
-
-	run_cmd(`echo '${sprintf("%J", { ok: false, running: true, kind: kind, source: source })}' > /tmp/manaray_geo_update.status.json 2>/dev/null`);
-	let cmd = `/usr/bin/ucode /usr/libexec/manaray/geo_update.uc ${shell_quote(kind)} ${shell_quote(source)} ${shell_quote(asset_dir)} >/tmp/manaray_geo_update.log 2>&1 &`;
-	run_cmd(cmd);
-	return { ok: true, started: true, running: true, kind: kind, source: source };
-}
-
-function geo_update_status() {
-	let out = trim(run_cmd('cat /tmp/manaray_geo_update.status.json 2>/dev/null'));
-	let j = null;
-	try { j = json(out); } catch(e) { j = null; }
-	if (j) return j;
-	let running = trim(run_cmd('pgrep -f "/usr/libexec/manaray/geo_update.uc" >/dev/null 2>&1 && echo 1 || echo 0')) == '1';
-	return { ok: !running, running: running };
-}
-
-function set_current_node(node_id) {
-	let id = '' + (node_id ?? '');
-	if (length(id) > 64 || !match(id, /^[A-Za-z0-9_@.-]*$/))
-		return { ok: false, error: 'Invalid node id' };
-	let uci = cursor();
-	if (length(id) > 0) {
-		let sec = uci.get_all('manaray', id);
-		if (!sec || sec['.type'] != 'node')
-			return { ok: false, error: 'Node not found' };
-	}
-	uci.set('manaray', 'global', 'current_node', id);
-	uci.commit('manaray');
-	return { ok: true, current_node: id };
 }
 
 const methods = {
 	status: {
-		call: function() { return get_status(); }
+		call: function() {
+			let cursor = uci.cursor();
+			let g = cursor.get_all(NAME, 'global') ?? {};
+			let rules = cursor.get_all(NAME, 'rules') ?? {};
+			let xray_bin = trim(string(g.xray_bin ?? DEFAULT_XRAY_BIN));
+			if (xray_bin === '')
+				xray_bin = DEFAULT_XRAY_BIN;
+
+			let asset_dir = resolve_asset_dir(g);
+			let pid = find_xray_pid(xray_bin);
+			let running = (pid > 0);
+			let current_node_id = trim(string(g.current_node ?? ''));
+			let current_node_label = '';
+
+			if (current_node_id !== '' && is_valid_id(current_node_id)) {
+				let n = cursor.get_all(NAME, current_node_id);
+				if (n && n['.type'] === 'node') {
+					let proto = uc(string(n.protocol ?? ''));
+					let remark = trim(string(n.remark ?? n.name ?? ''));
+					current_node_label = remark !== '' ? `[${proto}] ${remark}` : `[${proto}] ${current_node_id}`;
+				}
+			}
+
+			let proxy_mode = lc(string(g.proxy_mode ?? 'tproxy'));
+			let tproxy_state = trim(read_file_safe(TPROXY_STATE_FILE));
+			let geoip = geo_file_info(`${asset_dir}/geoip.dat`);
+			let geosite = geo_file_info(`${asset_dir}/geosite.dat`);
+			let gen_err = trim(read_file_safe(GEN_ERR_FILE));
+
+			return {
+				running: running,
+				pid: pid,
+				enabled: (string(g.enabled ?? '0') === '1'),
+				xray_bin: xray_bin,
+				xray_installed: !!fs.stat(xray_bin),
+				xray_version: get_xray_version(xray_bin),
+				asset_dir: asset_dir,
+				proxy_mode: proxy_mode,
+				ipv6_proxy: (string(g.ipv6_proxy ?? '0') === '1'),
+				tproxy_active: (tproxy_state !== '' && tproxy_state !== 'stopped'),
+				tproxy_mode: tproxy_state || 'stopped',
+				socks_port: int(g.socks_port ?? 10808),
+				tproxy_port: int(g.tproxy_port ?? 10809),
+				current_node: current_node_id,
+				current_node_label: current_node_label,
+				node_count: count_uci_sections(cursor, 'node'),
+				sub_count: count_uci_sections(cursor, 'subscribe'),
+				rule_mode: string(rules.mode ?? 'bypass_cn'),
+				geo_source: string(rules.geo_source ?? 'xray-rules-dat'),
+				geo_auto_update: (string(rules.geo_auto_update ?? '0') === '1'),
+				geo_auto_interval: string(rules.geo_auto_interval ?? 'weekly'),
+				geoip: geoip,
+				geosite: geosite,
+				config_ready: !!fs.stat(CONFIG_JSON),
+				has_gen_error: (gen_err !== ''),
+				gen_error: gen_err
+			};
+		}
 	},
+
 	test_proxy: {
-		call: function() { return test_proxy(); }
+		call: function() {
+			let cursor = uci.cursor();
+			let g = cursor.get_all(NAME, 'global') ?? {};
+			let socks_port = int(g.socks_port ?? 10808);
+			if (socks_port < 1 || socks_port > 65535)
+				socks_port = 10808;
+
+			let target = 'http://cp.cloudflare.com/generate_204';
+			let cmd = '';
+			if (fs.stat('/usr/bin/curl')) {
+				cmd = sprintf(
+					'curl -sS -o /dev/null -w "%%{http_code} %%{time_connect}" --max-time 8 --socks5-hostname 127.0.0.1:%d %s',
+					socks_port,
+					shell_quote(target)
+				);
+			} else {
+				return {
+					ok: false,
+					code: 127,
+					latency_ms: 0,
+					message: '未检测到 curl，无法执行 SOCKS5 连通性测试'
+				};
+			}
+
+			let res = exec_capture(cmd);
+			let ts = trim(exec_capture('date "+%Y-%m-%d %H:%M:%S"').output);
+			let log_line = sprintf('[%s] test_proxy rc=%d out=%s\n', ts, res.code, res.output);
+			fs.mkdir(RUNTIME_DIR);
+			fs.writefile(TEST_LOG_FILE, log_line);
+
+			if (res.code !== 0) {
+				return {
+					ok: false,
+					code: res.code,
+					latency_ms: 0,
+					message: res.output !== '' ? res.output : 'SOCKS5 连通性测试失败'
+				};
+			}
+
+			let parts = split(res.output, /\s+/);
+			let http_code = int(parts[0] ?? 0);
+			let sec = number(parts[1] ?? 0);
+			let latency_ms = (sec > 0) ? int(sec * 1000) : 0;
+
+			return {
+				ok: (http_code >= 200 && http_code < 400),
+				code: http_code,
+				latency_ms: latency_ms,
+				message: `HTTP ${http_code} (${latency_ms} ms)`
+			};
+		}
 	},
+
 	tail_log: {
-		args: { file: 'file', lines: 0 },
-		call: function(req) { return tail_log(req.args?.file, req.args?.lines); }
+		args: { file: 'string', lines: 'number' },
+		call: function(req) {
+			let key = ALLOWED_LOG_FILES[lc(string(req?.args?.file ?? 'manaray'))];
+			if (!key)
+				return { ok: false, error: '不支持的日志类型' };
+
+			let lines = clamp_lines(req?.args?.lines);
+			let content = '';
+
+			if (key === 'generr') {
+				content = tail_text(read_file_safe(GEN_ERR_FILE), lines);
+			} else if (key === 'testlog') {
+				content = tail_text(read_file_safe(TEST_LOG_FILE), lines);
+			} else if (key === 'config') {
+				let raw = read_file_safe(CONFIG_JSON);
+				if (raw !== '') {
+					raw = replace(raw, /("(?:id|password)"\s*:\s*")[^"]*(")/g, '$1***$2');
+					content = tail_text(raw, lines);
+				}
+			} else if (key === 'xray') {
+				let res = exec_capture(`logread -e xray 2>/dev/null | tail -n ${lines}`);
+				content = res.output;
+			} else {
+				let res = exec_capture(`logread -e manaray 2>/dev/null | tail -n ${lines}`);
+				content = res.output;
+			}
+
+			return {
+				ok: true,
+				file: key,
+				lines: lines,
+				content: content
+			};
+		}
 	},
+
 	logs: {
-		args: { lines: 0 },
-		call: function(req) { return get_logs(req.args?.lines); }
+		args: { lines: 'number' },
+		call: function(req) {
+			let lines = clamp_lines(req?.args?.lines);
+			let manaray_res = exec_capture(`logread -e manaray 2>/dev/null | tail -n ${lines}`);
+			let xray_res = exec_capture(`logread -e xray 2>/dev/null | tail -n ${lines}`);
+			return {
+				ok: true,
+				manaray: manaray_res.output,
+				xray: xray_res.output,
+				gen_err: tail_text(read_file_safe(GEN_ERR_FILE), lines),
+				test_log: tail_text(read_file_safe(TEST_LOG_FILE), lines)
+			};
+		}
 	},
+
 	service_action: {
-		args: { action: 'action' },
-		call: function(req) { return service_action(req.args?.action); }
+		args: { action: 'string' },
+		call: function(req) {
+			let action = lc(trim(string(req?.args?.action ?? '')));
+			if (!ALLOWED_ACTIONS[action])
+				return { ok: false, error: '非法的操作参数' };
+
+			let res = exec_capture(`${shell_quote(INIT_SCRIPT)} ${action}`);
+			return {
+				ok: (res.code === 0),
+				action: action,
+				code: res.code,
+				message: res.output !== '' ? res.output : (res.code === 0 ? `已执行 ${action}` : `执行 ${action} 失败`)
+			};
+		}
 	},
-	update_subscribe: {
-		args: { sub_id: '' },
-		call: function(req) { return update_subscribe(req.args?.sub_id); }
-	},
-	update_sub: {
-		args: { sub_id: '' },
-		call: function(req) { return update_subscribe(req.args?.sub_id); }
-	},
-	clear_sub_nodes: {
-		args: { sub_id: '' },
-		call: function(req) { return clear_sub_nodes(req.args?.sub_id); }
-	},
+
 	set_current_node: {
-		args: { node_id: '' },
-		call: function(req) { return set_current_node(req.args?.node_id); }
+		args: { node_id: 'string' },
+		call: function(req) {
+			let node_id = trim(string(req?.args?.node_id ?? ''));
+			if (node_id !== '' && !is_valid_id(node_id))
+				return { ok: false, error: '无效的节点 ID' };
+
+			let cursor = uci.cursor();
+			if (node_id !== '') {
+				let sec = cursor.get_all(NAME, node_id);
+				if (!sec || sec['.type'] !== 'node')
+					return { ok: false, error: '目标节点不存在' };
+			}
+
+			cursor.set(NAME, 'global', 'current_node', node_id);
+			cursor.commit(NAME);
+
+			trigger_reload_best_effort();
+			return {
+				ok: true,
+				current_node: node_id,
+				message: node_id !== '' ? '已切换当前节点' : '已取消当前节点选择'
+			};
+		}
 	},
-	update_geoip: {
-		call: function() { return update_geo('geoip'); }
+
+	update_subscribe: {
+		args: { sub_id: 'string' },
+		call: function(req) {
+			let sub_id = trim(string(req?.args?.sub_id ?? ''));
+			let cursor = uci.cursor();
+
+			if (sub_id !== '') {
+				if (!is_valid_id(sub_id))
+					return { ok: false, code: 1, sub_id: '', count: 0, updated: '', message: '无效的订阅 ID' };
+				let sec = cursor.get_all(NAME, sub_id);
+				if (!sec || sec['.type'] !== 'subscribe')
+					return { ok: false, code: 1, sub_id: sub_id, count: 0, updated: '', message: '订阅不存在' };
+				let res = exec_capture(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update ${shell_quote(sub_id)}`);
+				if (res.code === 0)
+					trigger_reload_best_effort();
+				return normalize_sub_result(sub_id, res.code, res.output, cursor);
+			}
+
+			let res = exec_capture(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update-all`);
+			if (res.code === 0)
+				trigger_reload_best_effort();
+			return {
+				ok: (res.code === 0),
+				code: res.code,
+				sub_id: '',
+				message: res.output !== '' ? replace(res.output, /https?:\/\/[^\s'"]+/g, '[REDACTED_URL]') : (res.code === 0 ? '全部订阅已更新' : '订阅更新失败')
+			};
+		}
 	},
-	update_geosite: {
-		call: function() { return update_geo('geosite'); }
+
+	update_sub: {
+		args: { sub_id: 'string' },
+		call: function(req) {
+			return methods.update_subscribe.call(req);
+		}
 	},
+
+	clear_sub_nodes: {
+		args: { sub_id: 'string' },
+		call: function(req) {
+			let sub_id = trim(string(req?.args?.sub_id ?? ''));
+			if (!is_valid_id(sub_id))
+				return { ok: false, error: '无效的订阅 ID（不允许为空或非法字符）' };
+
+			let cursor = uci.cursor();
+			let sec = cursor.get_all(NAME, sub_id);
+			if (!sec || sec['.type'] !== 'subscribe')
+				return { ok: false, error: '订阅不存在' };
+
+			let removed = 0;
+			let to_delete = [];
+			cursor.foreach(NAME, 'node', function(s) {
+				if (s.sub_id === sub_id && s['.name'])
+					push(to_delete, s['.name']);
+			});
+
+			for (let name in to_delete) {
+				cursor.delete(NAME, name);
+				removed++;
+			}
+
+			cursor.set(NAME, sub_id, 'node_count', '0');
+			cursor.commit(NAME);
+
+			trigger_reload_best_effort();
+			return {
+				ok: true,
+				sub_id: sub_id,
+				removed: removed,
+				message: `已清理 ${removed} 个订阅节点`
+			};
+		}
+	},
+
 	check_geo_update: {
-		call: function() { return { ok: true, source: cursor().get('manaray', 'rules', 'geo_source') || 'xray-rules-dat' }; }
+		call: function() {
+			let cursor = uci.cursor();
+			let g = cursor.get_all(NAME, 'global') ?? {};
+			let rules = cursor.get_all(NAME, 'rules') ?? {};
+			let asset_dir = resolve_asset_dir(g);
+			let source = lc(string(rules.geo_source ?? 'xray-rules-dat'));
+			if (!ALLOWED_GEO_SOURCES[source])
+				source = 'xray-rules-dat';
+
+			return {
+				ok: true,
+				source: source,
+				supports_geoip: (source === 'xray-rules-dat'),
+				supports_geosite: true,
+				geoip: geo_file_info(`${asset_dir}/geoip.dat`),
+				geosite: geo_file_info(`${asset_dir}/geosite.dat`)
+			};
+		}
 	},
-	geo_update_status: {
-		call: function() { return geo_update_status(); }
+
+	update_geoip: {
+		call: function() {
+			let cursor = uci.cursor();
+			let source = lc(string(cursor.get(NAME, 'rules', 'geo_source') ?? 'xray-rules-dat'));
+			if (source === 'domain-list-community') {
+				return {
+					ok: false,
+					code: 1,
+					kind: 'geoip',
+					source: source,
+					message: 'domain-list-community 仅支持 GeoSite，不支持更新 GeoIP'
+				};
+			}
+
+			let res = exec_capture(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geoip`);
+			return {
+				ok: (res.code === 0),
+				code: res.code,
+				kind: 'geoip',
+				source: source,
+				message: res.output !== '' ? res.output : (res.code === 0 ? 'GeoIP 更新完成' : 'GeoIP 更新失败')
+			};
+		}
+	},
+
+	update_geosite: {
+		call: function() {
+			let cursor = uci.cursor();
+			let source = lc(string(cursor.get(NAME, 'rules', 'geo_source') ?? 'xray-rules-dat'));
+			if (!ALLOWED_GEO_SOURCES[source])
+				source = 'xray-rules-dat';
+
+			let res = exec_capture(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geosite`);
+			return {
+				ok: (res.code === 0),
+				code: res.code,
+				kind: 'geosite',
+				source: source,
+				message: res.output !== '' ? res.output : (res.code === 0 ? 'GeoSite 更新完成' : 'GeoSite 更新失败')
+			};
+		}
 	}
 };
 
-return { 'luci.manaray': methods };
+export default { 'luci.manaray': methods };

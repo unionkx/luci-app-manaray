@@ -1,377 +1,412 @@
 #!/usr/bin/env ucode
 'use strict';
 
-import { cursor } from 'uci';
+import * as fs from 'fs';
+import * as uci from 'uci';
 
-function as_list(val) {
-	if (type(val) == 'array') {
-		let out = [];
-		for (let v in val) {
-			let s = trim('' + (v ?? ''));
-			if (length(s) > 0) push(out, s);
+const RUNTIME_DIR = '/var/etc/manaray';
+const CONFIG_PATH = `${RUNTIME_DIR}/config.json`;
+const TMP_CONFIG_PATH = `${RUNTIME_DIR}/config.json.tmp`;
+const GEN_ERR_PATH = `${RUNTIME_DIR}/gen.err`;
+
+function write_err(msg) {
+	fs.mkdir(RUNTIME_DIR);
+	fs.writefile(GEN_ERR_PATH, `${msg}\n`);
+	warn(`manaray-gen: ${msg}\n`);
+}
+
+function clear_err() {
+	if (fs.stat(GEN_ERR_PATH))
+		fs.unlink(GEN_ERR_PATH);
+}
+
+function to_int(val, fallback) {
+	let n = int(val);
+	return (n == null || n != n) ? fallback : n;
+}
+
+function to_bool(val) {
+	return (val === '1' || val === 1 || val === true || val === 'true' || val === 'yes');
+}
+
+function to_list(val) {
+	if (type(val) === 'array') {
+		let res = [];
+		for (let item in val) {
+			let s = trim(string(item ?? ''));
+			if (s !== '') push(res, s);
 		}
-		return out;
+		return res;
 	}
-	if (type(val) == 'string') {
-		let out = [];
-		for (let part in split(val, /[\r\n,]+/)) {
-			let s = trim(part);
-			if (length(s) > 0) push(out, s);
+	if (type(val) === 'string') {
+		let res = [];
+		for (let item in split(val, /[\r\n,]+/)) {
+			let s = trim(item);
+			if (s !== '') push(res, s);
 		}
-		return out;
+		return res;
 	}
 	return [];
 }
 
-function as_int(val, def) {
-	let n = int(val);
-	return (val == null || val == '' || n != n) ? def : n;
+function is_valid_port(p) {
+	return (p >= 1 && p <= 65535);
 }
 
-function as_bool(val, def) {
-	if (val == null || val == '') return def;
-	return (val == '1' || val == 'true' || val == true);
+function shell_quote(s) {
+	return "'" + replace(string(s), /'/g, "'\\''") + "'";
 }
 
 function build_stream_settings(node, outbound_mark) {
-	let network = node.network || 'tcp';
-	let security = node.security || 'none';
-	let ss = {
-		network: network,
+	let net = lc(node.network ?? 'tcp');
+	if (net === 'raw' || net === '')
+		net = 'tcp';
+
+	let sec = lc(node.security ?? 'none');
+	if (sec === '')
+		sec = 'none';
+
+	let stream = {
+		network: net,
+		security: sec,
 		sockopt: {
 			mark: outbound_mark
 		}
 	};
 
-	if (network == 'ws') {
-		let ws = {
-			path: node.ws_path || '/'
+	if (net === 'ws') {
+		let ws_path = (node.ws_path != null && node.ws_path !== '') ? node.ws_path : '/';
+		let ws_obj = { path: ws_path };
+		if (node.ws_host != null && node.ws_host !== '')
+			ws_obj.headers = { Host: node.ws_host };
+		stream.wsSettings = ws_obj;
+	} else if (net === 'httpupgrade') {
+		let hu_path = (node.ws_path != null && node.ws_path !== '') ? node.ws_path : '/';
+		let hu_obj = { path: hu_path };
+		if (node.ws_host != null && node.ws_host !== '')
+			hu_obj.host = node.ws_host;
+		stream.httpupgradeSettings = hu_obj;
+	} else if (net === 'grpc') {
+		stream.grpcSettings = {
+			serviceName: node.grpc_service_name ?? ''
 		};
-		if (node.ws_host && length(trim(node.ws_host)) > 0) {
-			ws.headers = { Host: trim(node.ws_host) };
-		}
-		ss.wsSettings = ws;
-	} else if (network == 'grpc') {
-		ss.grpcSettings = {
-			serviceName: node.grpc_service_name || '',
-			multiMode: false
-		};
-	} else if (network == 'httpupgrade') {
-		let hu = {
-			path: node.ws_path || '/'
-		};
-		if (node.ws_host && length(trim(node.ws_host)) > 0) {
-			hu.host = trim(node.ws_host);
-		}
-		ss.httpupgradeSettings = hu;
 	}
 
-	if (security == 'tls') {
-		let tls = {
-			allowInsecure: as_bool(node.tls_insecure, false)
+	if (sec === 'tls') {
+		let tls_obj = {
+			allowInsecure: to_bool(node.tls_insecure)
 		};
-		if (node.tls_sni && length(trim(node.tls_sni)) > 0) {
-			tls.serverName = trim(node.tls_sni);
-		} else if (node.ws_host && length(trim(node.ws_host)) > 0) {
-			tls.serverName = trim(node.ws_host);
-		}
-		if (node.tls_fp && length(trim(node.tls_fp)) > 0) {
-			tls.fingerprint = trim(node.tls_fp);
-		}
-		if (node.tls_alpn && length(trim(node.tls_alpn)) > 0) {
-			tls.alpn = as_list(node.tls_alpn);
-		}
-		ss.security = 'tls';
-		ss.tlsSettings = tls;
-	} else if (security == 'reality') {
-		let r = {
-			fingerprint: (node.tls_fp && length(trim(node.tls_fp)) > 0) ? trim(node.tls_fp) : 'chrome',
-			publicKey: trim(node.reality_pbk || ''),
-			shortId: trim(node.reality_sid || '')
+		let sni = node.tls_sni ?? node.address ?? '';
+		if (sni !== '')
+			tls_obj.serverName = sni;
+		if (node.tls_fp != null && node.tls_fp !== '')
+			tls_obj.fingerprint = node.tls_fp;
+		let alpn = to_list(node.tls_alpn);
+		if (length(alpn) > 0)
+			tls_obj.alpn = alpn;
+		stream.tlsSettings = tls_obj;
+	} else if (sec === 'reality') {
+		let pbk = trim(string(node.reality_pbk ?? ''));
+		if (pbk === '')
+			return { err: 'REALITY 节点缺少必填字段 publicKey (reality_pbk)' };
+
+		let reality_obj = {
+			show: false,
+			publicKey: pbk,
+			fingerprint: (node.tls_fp != null && node.tls_fp !== '') ? node.tls_fp : 'chrome'
 		};
-		if (node.tls_sni && length(trim(node.tls_sni)) > 0) {
-			r.serverName = trim(node.tls_sni);
-		}
-		if (node.reality_spx && length(trim(node.reality_spx)) > 0) {
-			r.spiderX = trim(node.reality_spx);
-		}
-		ss.security = 'reality';
-		ss.realitySettings = r;
+		let sni = node.tls_sni ?? '';
+		if (sni !== '')
+			reality_obj.serverName = sni;
+		if (node.reality_sid != null && node.reality_sid !== '')
+			reality_obj.shortId = node.reality_sid;
+		if (node.reality_spx != null && node.reality_spx !== '')
+			reality_obj.spiderX = node.reality_spx;
+		stream.realitySettings = reality_obj;
 	}
 
-	return ss;
+	return { data: stream };
 }
 
 function build_proxy_outbound(node, outbound_mark) {
-	let proto = lc(node.protocol || 'vmess');
-	let addr = trim(node.address || '');
-	let port = as_int(node.port, 443);
+	let proto = lc(node.protocol ?? '');
+	let addr = trim(string(node.address ?? ''));
+	let port = to_int(node.port, 0);
 
-	if (length(addr) == 0) {
-		die('Current node address is empty\n');
-	}
+	if (addr === '')
+		return { err: '当前节点缺少服务器地址 (address)' };
+	if (!is_valid_port(port))
+		return { err: '当前节点端口无效 (需为 1-65535)' };
+
+	let stream_res = build_stream_settings(node, outbound_mark);
+	if (stream_res.err)
+		return { err: stream_res.err };
 
 	let outbound = {
 		tag: 'proxy',
 		protocol: proto,
-		streamSettings: build_stream_settings(node, outbound_mark)
+		streamSettings: stream_res.data
 	};
 
-	// Xray-core 26.12.22+ removed nested vnext/servers; use flat settings.
-	if (proto == 'vmess') {
+	if (proto === 'vmess') {
+		let uuid = trim(string(node.uuid ?? ''));
+		if (uuid === '')
+			return { err: 'VMess 节点缺少必填字段 UUID' };
+
 		outbound.settings = {
-			address: addr,
-			port: port,
-			id: trim(node.uuid || ''),
-			alterId: as_int(node.alter_id, 0),
-			security: node.security_method || 'auto'
+			vnext: [
+				{
+					address: addr,
+					port: port,
+					users: [
+						{
+							id: uuid,
+							alterId: to_int(node.alter_id, 0),
+							security: (node.security_method != null && node.security_method !== '') ? node.security_method : 'auto'
+						}
+					]
+				}
+			]
 		};
-	} else if (proto == 'vless') {
-		outbound.settings = {
-			address: addr,
-			port: port,
-			id: trim(node.uuid || ''),
-			encryption: trim(node.encryption || 'none') || 'none'
+	} else if (proto === 'vless') {
+		let uuid = trim(string(node.uuid ?? ''));
+		if (uuid === '')
+			return { err: 'VLESS 节点缺少必填字段 UUID' };
+
+		let user = {
+			id: uuid,
+			encryption: (node.encryption != null && node.encryption !== '') ? node.encryption : 'none'
 		};
-		if (node.flow && length(trim(node.flow)) > 0)
-			outbound.settings.flow = trim(node.flow);
-	} else if (proto == 'trojan') {
+		if (node.flow != null && node.flow !== '')
+			user.flow = node.flow;
+
 		outbound.settings = {
-			address: addr,
-			port: port,
-			password: trim(node.password || '')
+			vnext: [
+				{
+					address: addr,
+					port: port,
+					users: [ user ]
+				}
+			]
 		};
-	} else if (proto == 'shadowsocks') {
+	} else if (proto === 'trojan') {
+		let pwd = string(node.password ?? '');
+		if (pwd === '')
+			return { err: 'Trojan 节点缺少必填字段 password' };
+
 		outbound.settings = {
-			address: addr,
-			port: port,
-			method: node.ss_method || 'aes-256-gcm',
-			password: trim(node.password || '')
+			servers: [
+				{
+					address: addr,
+					port: port,
+					password: pwd
+				}
+			]
+		};
+	} else if (proto === 'shadowsocks') {
+		let pwd = string(node.password ?? '');
+		let method = trim(string(node.ss_method ?? ''));
+		if (pwd === '' || method === '')
+			return { err: 'Shadowsocks 节点缺少必填字段 method 或 password' };
+
+		outbound.settings = {
+			servers: [
+				{
+					address: addr,
+					port: port,
+					method: method,
+					password: pwd
+				}
+			]
 		};
 	} else {
-		die(`Unsupported protocol: ${proto}\n`);
+		return { err: `不支持的节点协议: ${proto}` };
 	}
 
-	return outbound;
+	return { data: outbound };
 }
 
-let uci = cursor();
-let g = uci.get_all('manaray', 'global') || {};
-let r = uci.get_all('manaray', 'rules') || {};
+function build_routing(rules_cfg) {
+	let mode = lc(rules_cfg.mode ?? 'bypass_cn');
+	let direct_domain = to_list(rules_cfg.direct_domain);
+	let direct_ip = to_list(rules_cfg.direct_ip);
+	let proxy_domain = to_list(rules_cfg.proxy_domain);
+	let proxy_ip = to_list(rules_cfg.proxy_ip);
+	let block_domain = to_list(rules_cfg.block_domain);
 
-let current_node_id = trim(g.current_node || '');
-let node = null;
+	let r = [
+		{ type: 'field', ip: [ 'geoip:private' ], outboundTag: 'direct' },
+		{ type: 'field', domain: [ 'geosite:private' ], outboundTag: 'direct' }
+	];
 
-if (length(current_node_id) > 0) {
-	node = uci.get_all('manaray', current_node_id);
-}
-if (!node) {
-	uci.foreach('manaray', 'node', (s) => {
-		if (!node) node = s;
-	});
-}
-if (!node) {
-	die('No node configured in /etc/config/manaray\n');
-}
+	if (length(block_domain) > 0)
+		push(r, { type: 'field', domain: block_domain, outboundTag: 'block' });
+	if (length(direct_domain) > 0)
+		push(r, { type: 'field', domain: direct_domain, outboundTag: 'direct' });
+	if (length(direct_ip) > 0)
+		push(r, { type: 'field', ip: direct_ip, outboundTag: 'direct' });
+	if (length(proxy_domain) > 0)
+		push(r, { type: 'field', domain: proxy_domain, outboundTag: 'proxy' });
+	if (length(proxy_ip) > 0)
+		push(r, { type: 'field', ip: proxy_ip, outboundTag: 'proxy' });
 
-let socks_port = as_int(g.socks_port, 10808);
-let tproxy_port = as_int(g.tproxy_port, 10809);
-let outbound_mark = as_int(g.outbound_mark, 255);
-let enable_transparent = g.enable_transparent;
-let proxy_mode = g.proxy_mode || 'tproxy';
-let enable_tproxy = false;
-if (proxy_mode == 'none' || proxy_mode == 'off' || proxy_mode == 'disabled' || proxy_mode == '0') {
-	enable_tproxy = false;
-} else if (proxy_mode == 'tproxy' || proxy_mode == 'redirect') {
-	// Plan baseline: transparent proxy follows service/proxy_mode.
-	enable_tproxy = true;
-} else {
-	proxy_mode = 'tproxy';
-	enable_tproxy = true;
-}
-// Compat: keep parsing legacy field only for legacy-only configs where proxy_mode is absent.
-if ((g.proxy_mode == null || g.proxy_mode == '') && (enable_transparent != null && enable_transparent != ''))
-	enable_tproxy = as_bool(enable_transparent, false);
-let loglevel = g.loglevel || 'warning';
-let dns_foreign = trim(g.dns_foreign || '1.1.1.1');
-let dns_domestic = trim(g.dns_domestic || '223.5.5.5');
-
-let inbounds = [
-	{
-		tag: 'socks-in',
-		port: socks_port,
-		listen: '127.0.0.1',
-		protocol: 'socks',
-		settings: {
-			auth: 'noauth',
-			udp: true
-		}
+	if (mode === 'gfw') {
+		push(r, { type: 'field', domain: [ 'geosite:gfw' ], outboundTag: 'proxy' });
+		push(r, { type: 'field', network: 'tcp,udp', outboundTag: 'direct' });
+	} else if (mode === 'bypass_cn') {
+		push(r, { type: 'field', domain: [ 'geosite:cn' ], outboundTag: 'direct' });
+		push(r, { type: 'field', ip: [ 'geoip:cn' ], outboundTag: 'direct' });
+		push(r, { type: 'field', network: 'tcp,udp', outboundTag: 'proxy' });
+	} else {
+		push(r, { type: 'field', network: 'tcp,udp', outboundTag: 'proxy' });
 	}
-];
 
-if (enable_tproxy) {
-	let transparent = {
-		tag: 'transparent-in',
-		port: tproxy_port,
-		protocol: 'dokodemo-door',
-		settings: {
-			network: (proxy_mode == 'redirect') ? 'tcp' : 'tcp,udp',
-			followRedirect: true
-		},
-		sniffing: {
-			enabled: true,
-			destOverride: (proxy_mode == 'redirect') ? [ 'http', 'tls' ] : [ 'http', 'tls', 'quic' ],
-			routeOnly: true
-		}
+	return {
+		domainStrategy: 'IPIfNonMatch',
+		rules: r
 	};
-	if (proxy_mode != 'redirect') {
-		transparent.streamSettings = {
-			sockopt: {
-				tproxy: 'tproxy'
-			}
-		};
+}
+
+function build_dns(global_cfg, rules_cfg) {
+	let mode = lc(rules_cfg.mode ?? 'bypass_cn');
+	let dns_foreign = trim(string(global_cfg.dns_foreign ?? '1.1.1.1'));
+	let dns_domestic = trim(string(global_cfg.dns_domestic ?? '223.5.5.5'));
+
+	if (mode === 'global') {
+		return { servers: [ dns_foreign ] };
 	}
-	push(inbounds, transparent);
+
+	return {
+		servers: [
+			{
+				address: dns_domestic,
+				port: 53,
+				domains: [ 'geosite:cn', 'geosite:private' ]
+			},
+			dns_foreign
+		]
+	};
 }
 
-let mode = r.mode || 'gfw';
-if (mode != 'gfw' && mode != 'bypass_cn' && mode != 'global') mode = 'gfw';
+function main() {
+	let cursor = uci.cursor();
+	let g = cursor.get_all('manaray', 'global') ?? {};
+	let rules_cfg = cursor.get_all('manaray', 'rules') ?? {};
 
-let direct_domains = as_list(r.direct_domain);
-let direct_ips = as_list(r.direct_ip);
-let proxy_domains = as_list(r.proxy_domain);
-let proxy_ips = as_list(r.proxy_ip);
-let block_domains = as_list(r.block_domain);
+	let current_node_id = trim(string(g.current_node ?? ''));
+	if (current_node_id === '') {
+		write_err('未选择当前节点 (current_node 为空)');
+		return 1;
+	}
 
-let routing_rules = [];
+	let node = cursor.get_all('manaray', current_node_id);
+	if (!node || node['.type'] !== 'node') {
+		write_err(`找不到指定的节点配置: ${current_node_id}`);
+		return 1;
+	}
 
-// 1. Private IPs always direct
-push(routing_rules, {
-	type: 'field',
-	ip: [ 'geoip:private' ],
-	outboundTag: 'direct'
-});
+	let xray_bin = trim(string(g.xray_bin ?? '/usr/bin/xray'));
+	let asset_dir = trim(string(g.asset_dir ?? '/usr/share/xray'));
+	let socks_port = to_int(g.socks_port, 10808);
+	let tproxy_port = to_int(g.tproxy_port, 10809);
+	let outbound_mark = to_int(g.outbound_mark, 255);
+	let proxy_mode = lc(g.proxy_mode ?? 'tproxy');
+	let loglevel = lc(g.loglevel ?? 'warning');
 
-// 2. Custom blocked domains
-if (length(block_domains) > 0) {
-	push(routing_rules, {
-		type: 'field',
-		domain: block_domains,
-		outboundTag: 'block'
-	});
-}
+	if (!is_valid_port(socks_port) || !is_valid_port(tproxy_port)) {
+		write_err('SOCKS5 或透明代理端口配置无效');
+		return 1;
+	}
 
-// 3. Custom direct rules
-if (length(direct_domains) > 0) {
-	push(routing_rules, {
-		type: 'field',
-		domain: direct_domains,
-		outboundTag: 'direct'
-	});
-}
-if (length(direct_ips) > 0) {
-	push(routing_rules, {
-		type: 'field',
-		ip: direct_ips,
-		outboundTag: 'direct'
-	});
-}
+	let proxy_res = build_proxy_outbound(node, outbound_mark);
+	if (proxy_res.err) {
+		write_err(proxy_res.err);
+		return 1;
+	}
 
-// 4. Custom proxy rules
-if (length(proxy_domains) > 0) {
-	push(routing_rules, {
-		type: 'field',
-		domain: proxy_domains,
-		outboundTag: 'proxy'
-	});
-}
-if (length(proxy_ips) > 0) {
-	push(routing_rules, {
-		type: 'field',
-		ip: proxy_ips,
-		outboundTag: 'proxy'
-	});
-}
-
-// 5. Mode rules
-if (mode == 'gfw') {
-	push(routing_rules, {
-		type: 'field',
-		domain: [ 'geosite:gfw' ],
-		outboundTag: 'proxy'
-	});
-	push(routing_rules, {
-		type: 'field',
-		network: 'tcp,udp',
-		outboundTag: 'direct'
-	});
-} else if (mode == 'bypass_cn') {
-	push(routing_rules, {
-		type: 'field',
-		domain: [ 'geosite:cn' ],
-		outboundTag: 'direct'
-	});
-	push(routing_rules, {
-		type: 'field',
-		ip: [ 'geoip:cn' ],
-		outboundTag: 'direct'
-	});
-	push(routing_rules, {
-		type: 'field',
-		network: 'tcp,udp',
-		outboundTag: 'proxy'
-	});
-} else if (mode == 'global') {
-	push(routing_rules, {
-		type: 'field',
-		network: 'tcp,udp',
-		outboundTag: 'proxy'
-	});
-}
-
-let dns_servers = [];
-if (mode == 'gfw') {
-	push(dns_servers, { address: dns_foreign, port: 53, domains: [ 'geosite:gfw' ] });
-	push(dns_servers, { address: dns_domestic, port: 53, domains: [ 'geosite:cn' ], expectIPs: [ 'geoip:cn' ] });
-	push(dns_servers, dns_domestic);
-} else if (mode == 'bypass_cn') {
-	push(dns_servers, { address: dns_domestic, port: 53, domains: [ 'geosite:cn' ], expectIPs: [ 'geoip:cn' ] });
-	push(dns_servers, dns_foreign);
-	push(dns_servers, dns_domestic);
-} else {
-	// global / all
-	push(dns_servers, dns_foreign);
-	push(dns_servers, dns_domestic);
-}
-
-let config = {
-	log: {
-		loglevel: loglevel
-	},
-	dns: {
-		servers: dns_servers
-	},
-	inbounds: inbounds,
-	outbounds: [
+	let inbounds = [
 		{
-			tag: 'direct',
-			protocol: 'freedom',
+			tag: 'socks-in',
+			port: socks_port,
+			listen: '127.0.0.1',
+			protocol: 'socks',
+			settings: { udp: true },
+			sniffing: {
+				enabled: true,
+				destOverride: [ 'http', 'tls' ]
+			}
+		}
+	];
+
+	if (proxy_mode === 'tproxy' || proxy_mode === 'redirect') {
+		push(inbounds, {
+			tag: 'transparent-in',
+			port: tproxy_port,
+			protocol: 'dokodemo-door',
+			settings: {
+				network: (proxy_mode === 'tproxy') ? 'tcp,udp' : 'tcp',
+				followRedirect: true
+			},
+			sniffing: {
+				enabled: true,
+				destOverride: [ 'http', 'tls' ]
+			},
 			streamSettings: {
 				sockopt: {
-					mark: outbound_mark
+					tproxy: proxy_mode
 				}
 			}
-		},
-		build_proxy_outbound(node, outbound_mark),
-		{
-			tag: 'block',
-			protocol: 'blackhole'
-		}
-	],
-	routing: {
-		domainStrategy: 'IPIfNonMatch',
-		rules: routing_rules
+		});
 	}
-};
 
-print(sprintf('%.2J\n', config));
+	let config = {
+		log: { loglevel: loglevel },
+		dns: build_dns(g, rules_cfg),
+		inbounds: inbounds,
+		outbounds: [
+			proxy_res.data,
+			{
+				tag: 'direct',
+				protocol: 'freedom',
+				streamSettings: { sockopt: { mark: outbound_mark } }
+			},
+			{
+				tag: 'block',
+				protocol: 'blackhole'
+			}
+		],
+		routing: build_routing(rules_cfg)
+	};
+
+	fs.mkdir(RUNTIME_DIR);
+	if (!fs.writefile(TMP_CONFIG_PATH, sprintf('%.2J\n', config))) {
+		write_err(`无法写入临时配置文件: ${TMP_CONFIG_PATH}`);
+		return 1;
+	}
+
+	let test_cmd = sprintf(
+		'XRAY_LOCATION_ASSET=%s %s run -test -c %s >%s 2>&1',
+		shell_quote(asset_dir),
+		shell_quote(xray_bin),
+		shell_quote(TMP_CONFIG_PATH),
+		shell_quote(GEN_ERR_PATH)
+	);
+
+	let rc = system(test_cmd);
+	if (rc !== 0) {
+		if (fs.stat(TMP_CONFIG_PATH))
+			fs.unlink(TMP_CONFIG_PATH);
+		warn('manaray-gen: xray run -test 校验失败，已保留原运行配置\n');
+		return 1;
+	}
+
+	if (!fs.rename(TMP_CONFIG_PATH, CONFIG_PATH)) {
+		write_err(`无法原子替换正式配置文件: ${CONFIG_PATH}`);
+		return 1;
+	}
+
+	clear_err();
+	return 0;
+}
+
+exit(main());

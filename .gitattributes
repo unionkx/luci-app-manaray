@@ -1,1 +1,16 @@
 * text=auto eol=lf
+
+*.sh text eol=lf
+*.uc text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Makefile text eol=lf
+
+root/etc/init.d/manaray chmod=+x
+root/etc/uci-defaults/40_luci-manaray chmod=+x
+root/usr/libexec/manaray/*.sh chmod=+x
+root/usr/libexec/manaray/*.uc chmod=+x

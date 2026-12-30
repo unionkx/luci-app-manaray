@@ -1,30 +1,42 @@
 #!/bin/sh
 
-ENABLED="$(uci -q get manaray.global.enabled || echo 0)"
-ENABLE_TRANSPARENT="$(uci -q get manaray.global.enable_transparent)"
-PROXY_MODE="$(uci -q get manaray.global.proxy_mode || echo tproxy)"
+NAME="manaray"
+RUNTIME_DIR="/var/etc/manaray"
+CONFIG_FILE="${RUNTIME_DIR}/config.json"
+TPROXY_SCRIPT="/usr/libexec/manaray/tproxy.sh"
+XRAY_BIN="$(uci -q get ${NAME}.global.xray_bin)"
+[ -z "$XRAY_BIN" ] && XRAY_BIN="/usr/bin/xray"
 
-[ "$ENABLED" = "1" ] || exit 0
+enabled="$(uci -q get ${NAME}.global.enabled)"
+[ "$enabled" = "1" ] || exit 0
 
-case "$PROXY_MODE" in
-	none|off|disabled|0) ENABLE_TPROXY="0" ;;
-	tproxy|redirect) ENABLE_TPROXY="1" ;;
+[ -s "$CONFIG_FILE" ] || exit 0
+
+xray_running=0
+if pgrep -f "$XRAY_BIN" >/dev/null 2>&1; then
+	xray_running=1
+elif ps 2>/dev/null | grep -q "[x]ray run -c ${CONFIG_FILE}"; then
+	xray_running=1
+fi
+
+if [ "$xray_running" -ne 1 ]; then
+	logger -t "$NAME" "fw4 reload: Xray 未运行，跳过恢复透明代理规则"
+	exit 0
+fi
+
+proxy_mode="$(uci -q get ${NAME}.global.proxy_mode)"
+case "$proxy_mode" in
+	tproxy|redirect)
+		if "$TPROXY_SCRIPT" restart >/dev/null 2>&1; then
+			logger -t "$NAME" "fw4 reload: 已恢复 ${proxy_mode} 透明代理规则"
+		else
+			logger -t "$NAME" "fw4 reload: 恢复 ${proxy_mode} 透明代理规则失败"
+			exit 1
+		fi
+		;;
 	*)
-		PROXY_MODE="tproxy"
-		ENABLE_TPROXY="1"
+		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
 		;;
 esac
-# Compat: legacy-only configs where proxy_mode is absent.
-if [ -z "$(uci -q get manaray.global.proxy_mode)" ] && [ -n "$ENABLE_TRANSPARENT" ]; then
-	ENABLE_TPROXY="$ENABLE_TRANSPARENT"
-fi
 
-[ "$ENABLE_TPROXY" = "1" ] || exit 0
-
-# Avoid applying TPROXY when xray is not actually running (would blackhole traffic).
-# Only match the ManaRay-managed xray instance to avoid false positives from other xray processes.
-pgrep -f "xray run -c /var/etc/manaray/config.json" >/dev/null 2>&1 || exit 0
-
-if ! nft list table inet manaray_tproxy >/dev/null 2>&1; then
-	/usr/libexec/manaray/tproxy.sh start >/dev/null 2>&1
-fi
+exit 0

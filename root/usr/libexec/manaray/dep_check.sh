@@ -1,149 +1,73 @@
 #!/bin/sh
 
-# Dependency check for luci-app-manaray.
-# Usage:
-#   dep_check.sh check   - print missing deps (one per line) and exit 1 if missing
-#   dep_check.sh install - try to install missing user-space deps (best effort)
-#   dep_check.sh status  - print human-readable status
+NAME="manaray"
+XRAY_BIN="$(uci -q get ${NAME}.global.xray_bin)"
+[ -z "$XRAY_BIN" ] && XRAY_BIN="/usr/bin/xray"
+ASSET_DIR="$(uci -q get ${NAME}.global.asset_dir)"
+[ -z "$ASSET_DIR" ] && ASSET_DIR="/usr/share/xray"
+PROXY_MODE="$(uci -q get ${NAME}.global.proxy_mode)"
+[ -z "$PROXY_MODE" ] && PROXY_MODE="tproxy"
 
-MODE="${1:-check}"
+MISSING_REQUIRED=0
+MISSING_OPTIONAL=0
 
-log() {
-	logger -t manaray-dep -p daemon.notice "$*" 2>/dev/null || true
-	echo "manaray-dep: $*" >&2
-}
+say_ok()   { printf '[OK]   %s\n' "$1"; }
+say_warn() { printf '[WARN] %s\n' "$1"; MISSING_OPTIONAL=$((MISSING_OPTIONAL + 1)); }
+say_err()  { printf '[ERR]  %s\n' "$1"; MISSING_REQUIRED=$((MISSING_REQUIRED + 1)); }
 
-has_cmd() { command -v "$1" >/dev/null 2>&1; }
-
-pkg_installed() {
-	local pkg="$1"
-	if has_cmd apk; then
-		apk info -e "$pkg" >/dev/null 2>&1
-	elif has_cmd opkg; then
-		opkg status "$pkg" 2>/dev/null | grep -q '^Status: .*installed'
-	else
-		return 1
-	fi
-}
-
-try_install_pkg() {
-	local pkg="$1"
-	if has_cmd apk; then
-		apk update >/dev/null 2>&1 || true
-		apk add "$pkg" >/dev/null 2>&1
-	elif has_cmd opkg; then
-		opkg update >/dev/null 2>&1 || true
-		opkg install "$pkg" >/dev/null 2>&1
-	else
-		return 1
-	fi
-}
-
-# user-space package deps (package_name:command_or_path_check)
-# format: pkg|check_type|check_value
-DEPS="
-luci-base|pkg|luci-base
-ucode|cmd|ucode
-ucode-mod-fs|file|/usr/lib/ucode/fs.so
-ucode-mod-uci|file|/usr/lib/ucode/uci.so
-ucode-mod-ubus|file|/usr/lib/ucode/ubus.so
-ip-full|cmd|ip
-curl|cmd|curl
-ca-bundle|pkg|ca-bundle
-"
-
-KMOD_DEPS="
-kmod-nft-tproxy|module|nft_tproxy
-kmod-nft-socket|module|nft_socket
-"
-
-check_one() {
-	local pkg="$1" ctype="$2" cval="$3"
-	case "$ctype" in
-		cmd) has_cmd "$cval" ;;
-		file) [ -e "$cval" ] ;;
-		pkg) pkg_installed "$cval" ;;
-		module)
-			[ -d "/sys/module/$cval" ] && return 0
-			grep -q "^${cval} " /proc/modules 2>/dev/null && return 0
-			modinfo "$cval" >/dev/null 2>&1 && return 0
-			return 1
-			;;
-		*) return 1 ;;
-	esac
-}
-
-missing_user=0
-missing_kmod=0
-missing_list=""
-
-while IFS='|' read -r pkg ctype cval; do
-	[ -n "$pkg" ] || continue
-	case "$pkg" in \#*) continue ;; esac
-	if ! check_one "$pkg" "$ctype" "$cval"; then
-		missing_user=1
-		missing_list="${missing_list}${pkg}
-"
-		[ "$MODE" = "status" ] && echo "MISSING: $pkg"
-		[ "$MODE" = "install" ] && {
-			log "missing dependency: $pkg (trying to install)"
-			if try_install_pkg "$pkg"; then
-				log "installed: $pkg"
-			else
-				log "failed to install: $pkg"
-			fi
-		}
-	fi
-done <<EOF
-$DEPS
-EOF
-
-while IFS='|' read -r pkg ctype cval; do
-	[ -n "$pkg" ] || continue
-	case "$pkg" in \#*) continue ;; esac
-	if ! check_one "$pkg" "$ctype" "$cval"; then
-		missing_kmod=1
-		missing_list="${missing_list}${pkg}
-"
-		[ "$MODE" = "status" ] && echo "MISSING: $pkg (kernel module)"
-		[ "$MODE" = "install" ] && {
-			log "missing kernel module package: $pkg (trying to install)"
-			if try_install_pkg "$pkg"; then
-				log "installed: $pkg"
-			else
-				log "failed to install: $pkg (may require matching kernel/vermagic build)"
-			fi
-		}
-	fi
-done <<EOF
-$KMOD_DEPS
-EOF
-
-if [ "$MODE" = "check" ]; then
-	if [ -n "$missing_list" ]; then
-		printf '%s' "$missing_list"
-		exit 1
-	fi
-	exit 0
+if command -v apk >/dev/null 2>&1; then
+	say_ok "包管理器: apk"
+elif command -v opkg >/dev/null 2>&1; then
+	say_warn "包管理器: opkg（目标基线为 OpenWrt 25.12 apk）"
+else
+	say_err "未检测到 apk/opkg"
 fi
 
-if [ "$MODE" = "install" ]; then
-	# re-check after install attempt
-	$0 check >/tmp/manaray-dep-missing.txt 2>/dev/null
-	rc=$?
-	if [ $rc -ne 0 ]; then
-		log "dependencies still missing after install attempt: $(tr '\n' ' ' </tmp/manaray-dep-missing.txt)"
+if command -v fw4 >/dev/null 2>&1 && command -v nft >/dev/null 2>&1; then
+	say_ok "防火墙: fw4 / nftables"
+else
+	say_err "缺少 fw4 或 nft"
+fi
+
+for bin in ucode ip curl; do
+	if command -v "$bin" >/dev/null 2>&1; then
+		say_ok "命令可用: $bin"
+	elif [ "$bin" = "curl" ] && command -v uclient-fetch >/dev/null 2>&1; then
+		say_warn "未检测到 curl，已回退 uclient-fetch"
 	else
-		log "all dependencies satisfied"
+		say_err "缺少必要命令: $bin"
 	fi
-	rm -f /tmp/manaray-dep-missing.txt
-	exit 0
+done
+
+if [ -x "$XRAY_BIN" ]; then
+	VER="$("$XRAY_BIN" version 2>/dev/null | head -n 1)"
+	say_ok "Xray 可执行: $XRAY_BIN (${VER:-未知版本})"
+else
+	say_err "未找到可执行 Xray 二进制: $XRAY_BIN（请通过 apk 安装官方 xray-core）"
 fi
 
-if [ "$MODE" = "status" ]; then
-	[ "$missing_user" -eq 0 ] && [ "$missing_kmod" -eq 0 ] && echo "OK: all dependencies satisfied"
-	exit 0
+if [ -s "${ASSET_DIR}/geoip.dat" ] && [ -s "${ASSET_DIR}/geosite.dat" ]; then
+	say_ok "Geo 数据完整: $ASSET_DIR"
+elif [ -s "/usr/share/v2ray/geoip.dat" ] && [ -s "/usr/share/v2ray/geosite.dat" ]; then
+	say_warn "主目录缺少 Geo 文件，检测到只读兼容目录 /usr/share/v2ray"
+else
+	say_warn "Geo 数据不完整（目录: $ASSET_DIR），请在「分流规则」页执行更新"
 fi
 
-echo "Usage: $0 {check|install|status}" >&2
-exit 1
+if [ "$PROXY_MODE" = "tproxy" ]; then
+	for mod in nft_tproxy nft_socket; do
+		if [ -d "/sys/module/${mod}" ] || grep -q "^${mod} " /proc/modules 2>/dev/null; then
+			say_ok "内核模块已加载: $mod"
+		else
+			say_warn "内核模块未加载: $mod（TPROXY 可能需要 kmod-${mod/nft_/nft-}）"
+		fi
+	done
+fi
+
+if [ "$(uci -q get firewall.@defaults[0].flow_offloading)" = "1" ] || \
+   [ "$(uci -q get firewall.@defaults[0].flow_offloading_hw)" = "1" ]; then
+	say_warn "检测到防火墙启用了 Flow Offloading，可能绕过透明代理钩子"
+fi
+
+printf '汇总: 必要缺失=%d, 告警/可选缺失=%d\n' "$MISSING_REQUIRED" "$MISSING_OPTIONAL"
+[ "$MISSING_REQUIRED" -eq 0 ]

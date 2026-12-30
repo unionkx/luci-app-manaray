@@ -2,53 +2,25 @@
 'require view';
 'require form';
 'require rpc';
-'require uci';
 'require ui';
+'require uci';
 
-var callUpdateSub = rpc.declare({
+var callUpdateSubscribe = rpc.declare({
 	object: 'luci.manaray',
 	method: 'update_subscribe',
-	params: ['sub_id'],
+	params: [ 'sub_id' ],
 	expect: {}
 });
 
 var callClearSubNodes = rpc.declare({
 	object: 'luci.manaray',
 	method: 'clear_sub_nodes',
-	params: ['sub_id'],
+	params: [ 'sub_id' ],
 	expect: {}
 });
 
-var callServiceAction = rpc.declare({
-	object: 'luci.manaray',
-	method: 'service_action',
-	params: ['action'],
-	expect: {}
-});
-
-function ensureStyle() {
-	if (document.getElementById('manaray-common-style'))
-		return;
-	var link = document.createElement('link');
-	link.id = 'manaray-common-style';
-	link.rel = 'stylesheet';
-	link.href = L.resource('manaray/common.css');
-	document.head.appendChild(link);
-}
-
-function reloadServiceBestEffort() {
-	return callServiceAction('reload').catch(function() { return null; });
-}
-
-function summarizeResults(res) {
-	if (!res || !Array.isArray(res.results)) {
-		return (res && res.error) ? res.error : _('未知响应。');
-	}
-	var parts = res.results.map(function(r) {
-		if (r.ok) return r.id + ': OK (' + r.count + ' 个节点)';
-		return r.id + ': 失败 - ' + (r.error || '');
-	});
-	return parts.join(' | ');
+function isValidHttpUrl(url) {
+	return /^https?:\/\/[^\s'"]+$/.test(String(url || '').trim());
 }
 
 return view.extend({
@@ -56,113 +28,136 @@ return view.extend({
 		return uci.load('manaray');
 	},
 
-	render: function() {
-		ensureStyle();
-		var m = new form.Map('manaray', _('订阅'),
-			_('支持从 Base64 或明文订阅导入 vmess://、vless://、trojan://、ss:// 节点链接（HTTP/HTTPS）。更新订阅时仅替换该订阅导入的节点，手动节点保留。'));
+	reloadView: function() {
+		var self = this;
+		return uci.load('manaray').then(function() {
+			return self.render();
+		}).then(function(newEl) {
+			var root = document.querySelector('.manaray-subs-wrap');
+			if (root && root.parentNode)
+				root.parentNode.replaceChild(newEl, root);
+		});
+	},
 
-		var actionBar = E('div', { 'class': 'cbi-section' }, [
-			E('button', {
-				'class': 'cbi-button cbi-button-apply',
-				'click': function() {
-					ui.showModal(_('正在更新订阅'), [ E('p', { 'class': 'spinning' }, _('正在获取并解析所有已启用订阅...')) ]);
-					callUpdateSub('').then(function(res) {
-						ui.hideModal();
-						ui.addNotification(null, E('p', {}, summarizeResults(res)), 'info');
-						reloadServiceBestEffort().then(function() { window.location.reload(); });
-					}).catch(function(e) {
-						ui.hideModal();
-						ui.addNotification(null, E('p', {}, _('更新失败：') + e.message), 'error');
-					});
-				}
-			}, _('更新全部订阅'))
-		]);
+	render: function() {
+		var self = this;
+
+		var m = new form.Map('manaray', _('订阅管理'),
+			_('支持 Base64 或明文分享链接列表（vmess://、vless://、trojan://、ss://），仅替换对应订阅导入的节点。'));
 
 		var s = m.section(form.GridSection, 'subscribe', _('订阅列表'));
-		s.addremove = true;
 		s.anonymous = true;
+		s.addremove = true;
 		s.nodescriptions = true;
-
-		s.renderRowActions = function(section_id) {
-			var td = form.GridSection.prototype.renderRowActions.apply(this, arguments);
-			while (td.firstChild) td.removeChild(td.firstChild);
-			var btnUpdate = E('button', {
-				'class': 'btn cbi-button cbi-button-apply',
-				'style': 'margin-right:4px;',
-				'click': ui.createHandlerFn(this, function() {
-					ui.showModal(_('正在更新订阅'), [ E('p', { 'class': 'spinning' }, _('正在获取并解析...')) ]);
-					return callUpdateSub(section_id).then(function(res) {
-						ui.hideModal();
-						ui.addNotification(null, E('p', {}, summarizeResults(res)), 'info');
-						reloadServiceBestEffort().then(function() { window.location.reload(); });
-					}).catch(function(e) {
-						ui.hideModal();
-						ui.addNotification(null, E('p', {}, _('错误：') + e.message), 'error');
-					});
-				})
-			}, _('更新'));
-
-			var btnClear = E('button', {
-				'class': 'btn cbi-button cbi-button-reset',
-				'style': 'margin-right:4px;',
-				'click': ui.createHandlerFn(this, function() {
-					return callClearSubNodes(section_id).then(function(res) {
-						ui.addNotification(null, E('p', {}, _('已移除 %d 个导入节点。').format(res ? (res.removed || 0) : 0)), 'info');
-						reloadServiceBestEffort().then(function() { window.location.reload(); });
-					});
-				})
-			}, _('清空节点'));
-
-			var btnEdit = E('button', {
-				'class': 'btn cbi-button cbi-button-edit',
-				'style': 'margin-right:4px;',
-				'click': ui.createHandlerFn(this, 'renderMoreOptionsModal', section_id)
-			}, _('编辑'));
-
-			var btnDelete = E('button', {
-				'class': 'btn cbi-button cbi-button-negative',
-				'style': 'margin-right:4px;',
-				'click': ui.createHandlerFn(this, 'removeSection', section_id)
-			}, _('删除'));
-
-			td.insertBefore(btnDelete, td.firstChild);
-			td.insertBefore(btnEdit, td.firstChild);
-			td.insertBefore(btnClear, td.firstChild);
-			td.insertBefore(btnUpdate, td.firstChild);
-			return td;
+		s.modaltitle = function(section_id) {
+			return section_id ? _('编辑订阅') : _('新增订阅');
 		};
 
 		var o;
-		o = s.option(form.Flag, 'enabled', _('已启用'));
+
+		o = s.option(form.Flag, 'enabled', _('启用'));
 		o.default = '1';
 		o.rmempty = false;
-		o.modalonly = false;
 
 		o = s.option(form.Value, 'name', _('名称'));
+		o.placeholder = _('例如：主力订阅');
 		o.rmempty = false;
-		o.placeholder = _('例如：机场A');
-		o.modalonly = false;
 
-		o = s.option(form.Value, 'url', _('订阅地址（Base64 / 明文）'));
+		o = s.option(form.Value, 'url', _('订阅地址（HTTP/HTTPS）'));
+		o.placeholder = 'https://example.com/sub';
 		o.rmempty = false;
-		o.placeholder = 'https://example.com/sub?token=...';
-		o.modalonly = false;
 		o.validate = function(section_id, value) {
-			if (!value || !value.match(/^https?:\/\//i))
-				return _('订阅地址必须以 http:// 或 https:// 开头。');
+			var v = String(value || '').trim();
+			if (!isValidHttpUrl(v))
+				return _('仅允许填写有效的 http:// 或 https:// 订阅地址');
 			return true;
 		};
 
 		o = s.option(form.DummyValue, 'node_count', _('节点数'));
-		o.default = '0';
 		o.modalonly = false;
+		o.cfgvalue = function(section_id) {
+			return String(uci.get('manaray', section_id, 'node_count') || '0');
+		};
 
 		o = s.option(form.DummyValue, 'last_update', _('最近更新'));
-		o.default = '-';
 		o.modalonly = false;
+		o.cfgvalue = function(section_id) {
+			return String(uci.get('manaray', section_id, 'last_update') || '-');
+		};
+
+		var origRenderRowActions = s.renderRowActions;
+		s.renderRowActions = function(section_id) {
+			var td = origRenderRowActions.apply(this, arguments);
+			var container = td.querySelector('div') || td;
+
+			var updateBtn = E('button', {
+				'class': 'btn cbi-button cbi-button-apply',
+				'click': ui.createHandlerFn(this, function() {
+					updateBtn.disabled = true;
+					return callUpdateSubscribe(section_id).then(function(res) {
+						if (res && res.ok) {
+							ui.addNotification(null, E('p', {},
+								_('订阅更新成功，导入节点数：') + (res.count || 0)), 'info');
+						} else {
+							ui.addNotification(null, E('p', {},
+								_('订阅更新失败：') + ((res && res.message) || _('未知错误'))), 'danger');
+						}
+						return self.reloadView();
+					}).finally(function() {
+						updateBtn.disabled = false;
+					});
+				})
+			}, _('更新'));
+
+			var clearBtn = E('button', {
+				'class': 'btn cbi-button',
+				'click': ui.createHandlerFn(this, function() {
+					clearBtn.disabled = true;
+					return callClearSubNodes(section_id).then(function(res) {
+						if (res && res.ok) {
+							ui.addNotification(null, E('p', {},
+								_('已清空订阅节点数：') + (res.removed || 0)), 'info');
+						} else {
+							ui.addNotification(null, E('p', {},
+								_('清空失败：') + ((res && res.message) || _('未知错误'))), 'danger');
+						}
+						return self.reloadView();
+					}).finally(function() {
+						clearBtn.disabled = false;
+					});
+				})
+			}, _('清空节点'));
+
+			container.insertBefore(clearBtn, container.firstChild);
+			container.insertBefore(updateBtn, container.firstChild);
+			return td;
+		};
+
+		var updateAllBtn = E('button', {
+			'class': 'btn cbi-button cbi-button-action',
+			'style': 'margin-bottom:10px',
+			'click': ui.createHandlerFn(this, function() {
+				updateAllBtn.disabled = true;
+				return callUpdateSubscribe('').then(function(res) {
+					if (res && res.ok) {
+						ui.addNotification(null, E('p', {},
+							_('全部启用订阅更新完成：') + (res.message || 'OK')), 'info');
+					} else {
+						ui.addNotification(null, E('p', {},
+							_('部分或全部订阅更新失败：') + ((res && res.message) || '')), 'danger');
+					}
+					return self.reloadView();
+				}).finally(function() {
+					updateAllBtn.disabled = false;
+				});
+			})
+		}, _('更新全部订阅'));
 
 		return m.render().then(function(mapEl) {
-			return E('div', {}, [ actionBar, mapEl ]);
+			return E('div', { 'class': 'manaray-subs-wrap' }, [
+				E('div', { 'class': 'cbi-section' }, [ updateAllBtn ]),
+				mapEl
+			]);
 		});
 	}
 });

@@ -1,33 +1,31 @@
 {
 	"luci-app-manaray": {
-		"description": "Grant UCI and ubus access for luci-app-manaray",
+		"description": "Grant UCI and RPCD access for ManaRay LuCI app",
 		"read": {
+			"uci": [ "manaray" ],
 			"ubus": {
 				"luci.manaray": [
 					"status",
-					"logs",
 					"tail_log",
-					"test_proxy",
-					"geo_update_status",
+					"logs",
 					"check_geo_update"
 				]
-			},
-			"uci": [ "manaray" ]
+			}
 		},
 		"write": {
+			"uci": [ "manaray" ],
 			"ubus": {
 				"luci.manaray": [
+					"test_proxy",
 					"service_action",
-					"update_sub",
-					"update_subscribe",
 					"set_current_node",
+					"update_subscribe",
+					"update_sub",
 					"clear_sub_nodes",
 					"update_geoip",
-					"update_geosite",
-					"check_geo_update"
+					"update_geosite"
 				]
-			},
-			"uci": [ "manaray" ]
+			}
 		}
 	}
 }

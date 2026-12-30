@@ -4,234 +4,89 @@ USE_PROCD=1
 START=99
 STOP=10
 
-EXTRA_COMMANDS="cleanup"
-EXTRA_HELP="	cleanup	Remove runtime tproxy rules/routes and firewall include"
-
-CONF_DIR="/var/etc/manaray"
-CONF_FILE="$CONF_DIR/config.json"
+NAME="manaray"
+RUNTIME_DIR="/var/etc/manaray"
+CONFIG_FILE="${RUNTIME_DIR}/config.json"
 GEN_SCRIPT="/usr/libexec/manaray/gen_config.uc"
 TPROXY_SCRIPT="/usr/libexec/manaray/tproxy.sh"
-FW4_HOOK="/usr/libexec/manaray/fw4-hook.sh"
-GEO_UPDATE_SCRIPT="/usr/libexec/manaray/geo_update.uc"
+GEO_SCRIPT="/usr/libexec/manaray/geo_update.uc"
+CRON_FILE="/etc/crontabs/root"
 CRON_TAG="# manaray-geo-auto-update"
 
-log_err() {
-	logger -t manaray -p daemon.err "$*"
-}
+update_cron() {
+	local geo_auto geo_interval cron_line tmp_cron
+	geo_auto="$(uci -q get ${NAME}.rules.geo_auto_update)"
+	geo_interval="$(uci -q get ${NAME}.rules.geo_auto_interval)"
+	[ -z "$geo_interval" ] && geo_interval="weekly"
 
-resolve_xray_bin() {
-	local bin
-	config_load manaray
-	config_get bin global xray_bin "/usr/bin/xray"
-	[ -n "$bin" ] || bin="/usr/bin/xray"
-	if [ -x "$bin" ]; then
-		echo "$bin"
-		return 0
+	touch "$CRON_FILE"
+	tmp_cron="${RUNTIME_DIR}/crontab.tmp"
+	mkdir -p "$RUNTIME_DIR"
+	grep -v "$CRON_TAG" "$CRON_FILE" > "$tmp_cron" 2>/dev/null || true
+
+	if [ "$geo_auto" = "1" ]; then
+		case "$geo_interval" in
+			daily)
+				cron_line="0 4 * * * /usr/bin/ucode ${GEO_SCRIPT} all >/dev/null 2>&1 ${CRON_TAG}"
+				;;
+			*)
+				cron_line="0 4 * * 0 /usr/bin/ucode ${GEO_SCRIPT} all >/dev/null 2>&1 ${CRON_TAG}"
+				;;
+		esac
+		echo "$cron_line" >> "$tmp_cron"
 	fi
-	for bin in /usr/bin/xray /usr/local/bin/xray; do
-		if [ -x "$bin" ]; then
-			echo "$bin"
-			return 0
-		fi
-	done
-	return 1
-}
 
-ensure_fw4_include() {
-	local existing
-	existing="$(uci -q show firewall | grep "path='$FW4_HOOK'" | cut -d. -f1-2 | head -n1)"
-	if [ -z "$existing" ]; then
-		local sec
-		sec="$(uci add firewall include)"
-		uci set "firewall.${sec}.type=script"
-		uci set "firewall.${sec}.path=$FW4_HOOK"
-		uci set "firewall.${sec}.reload=1"
-		uci commit firewall
-	fi
-}
-
-remove_fw4_include() {
-	local sec changed=0
-	for sec in $(uci -q show firewall | grep "path='$FW4_HOOK'" | cut -d. -f1-2); do
-		uci delete "$sec"
-		changed=1
-	done
-	[ "$changed" = "1" ] && uci commit firewall
-}
-
-remove_geo_cron() {
-	[ -f /etc/crontabs/root ] || return 0
-	grep -v "$CRON_TAG" /etc/crontabs/root > /tmp/manaray.cron.tmp 2>/dev/null || true
-	mv /tmp/manaray.cron.tmp /etc/crontabs/root
-	chmod 600 /etc/crontabs/root 2>/dev/null || true
-	/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || true
-}
-
-setup_geo_cron() {
-	local geo_auto_update geo_auto_interval geo_source asset_dir cron_sched
-	config_get_bool geo_auto_update rules geo_auto_update 0
-	config_get geo_auto_interval rules geo_auto_interval "weekly"
-	config_get geo_source rules geo_source "xray-rules-dat"
-	config_get asset_dir global asset_dir "/usr/share/xray"
-	remove_geo_cron
-	[ "$geo_auto_update" = "1" ] || return 0
-	case "$geo_source" in
-		xray-rules-dat|domain-list-community) ;;
-		*) log_err "invalid geo_source for auto update: $geo_source"; return 0 ;;
-	esac
-	case "$asset_dir" in
-		/*) ;;
-		*) log_err "invalid asset_dir for auto update: $asset_dir"; return 0 ;;
-	esac
-	case "$asset_dir" in *"'"*|*"$(printf '\n')"*|*"$(printf '\r')"*) log_err "invalid asset_dir for auto update"; return 0 ;; esac
-	case "$geo_auto_interval" in
-		daily) cron_sched="0 4 * * *" ;;
-		weekly|"") cron_sched="0 4 * * 0" ;;
-		*) log_err "invalid geo_auto_interval: $geo_auto_interval (use weekly|daily)"; cron_sched="0 4 * * 0" ;;
-	esac
-	mkdir -p /etc/crontabs
-	local cmd=""
-	if [ "$geo_source" = "domain-list-community" ]; then
-		# domain-list-community provides GeoSite only; keep GeoIP source as xray-rules-dat.
-		cmd="$cron_sched /usr/bin/ucode $GEO_UPDATE_SCRIPT geoip 'xray-rules-dat' '$asset_dir' >/tmp/manaray-geoip.log 2>&1; /usr/bin/ucode $GEO_UPDATE_SCRIPT geosite '$geo_source' '$asset_dir' >/tmp/manaray-geosite.log 2>&1 $CRON_TAG"
-	else
-		cmd="$cron_sched /usr/bin/ucode $GEO_UPDATE_SCRIPT geoip '$geo_source' '$asset_dir' >/tmp/manaray-geoip.log 2>&1; /usr/bin/ucode $GEO_UPDATE_SCRIPT geosite '$geo_source' '$asset_dir' >/tmp/manaray-geosite.log 2>&1 $CRON_TAG"
-	fi
-	echo "$cmd" >> /etc/crontabs/root
-	chmod 600 /etc/crontabs/root 2>/dev/null || true
-	/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || true
-}
-
-cleanup() {
-	"$TPROXY_SCRIPT" stop >/dev/null 2>&1
-	remove_fw4_include
-	remove_geo_cron
+	mv "$tmp_cron" "$CRON_FILE"
+	/etc/init.d/cron reload >/dev/null 2>&1 || true
 }
 
 start_service() {
-	local enabled enable_tproxy enable_transparent proxy_mode asset_dir
-	config_load manaray
+	local enabled xray_bin asset_dir proxy_mode
+
+	config_load "$NAME"
 	config_get_bool enabled global enabled 0
-	config_get_bool enable_transparent global enable_transparent ""
-	config_get_bool enable_tproxy global enable_tproxy 0
-	config_get proxy_mode global proxy_mode "tproxy"
-	case "$proxy_mode" in
-		none|off|disabled|0)
-			enable_tproxy="0"
-			;;
-		tproxy|redirect)
-			# Plan baseline: when service is enabled, transparent proxy follows proxy_mode.
-			enable_tproxy="1"
-			;;
-		*)
-			proxy_mode="tproxy"
-			enable_tproxy="1"
-			;;
-	esac
-	# Compat: old explicit enable_transparent is ignored when mode is valid (plan baseline).
+	config_get xray_bin global xray_bin "/usr/bin/xray"
 	config_get asset_dir global asset_dir "/usr/share/xray"
+	config_get proxy_mode global proxy_mode "tproxy"
+
+	update_cron
 
 	if [ "$enabled" != "1" ]; then
-		"$TPROXY_SCRIPT" stop >/dev/null 2>&1
-		remove_fw4_include
-		remove_geo_cron
-		rm -f "$CONF_FILE"
+		logger -t "$NAME" "服务未启用 (enabled=0)，跳过启动"
+		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
 		return 0
 	fi
 
-	# Dependency check (warn only; install is attempted by uci-defaults on first install).
-	if [ -x /usr/libexec/manaray/dep_check.sh ]; then
-		local missing
-		missing="$(/usr/libexec/manaray/dep_check.sh check 2>/dev/null | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
-		[ -n "$missing" ] && log_err "missing dependencies: $missing (run: /usr/libexec/manaray/dep_check.sh install)"
-	fi
-
-	setup_geo_cron
-
-	local XRAY_BIN
-	XRAY_BIN="$(resolve_xray_bin)" || {
-		log_err "xray binary not found (checked UCI xray_bin, /usr/bin/xray, /usr/local/bin/xray)"
-		"$TPROXY_SCRIPT" stop >/dev/null 2>&1
+	if [ ! -x "$xray_bin" ]; then
+		logger -t "$NAME" "未找到可执行 Xray 二进制: ${xray_bin}"
+		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
 		return 1
-	}
-
-	mkdir -p "$CONF_DIR"
-	local TMP_CONF="$CONF_DIR/config.json.tmp"
-
-	if ! /usr/bin/ucode "$GEN_SCRIPT" > "$TMP_CONF" 2>"$CONF_DIR/gen.err"; then
-		local gen_err
-		gen_err="$(tail -n 3 "$CONF_DIR/gen.err" 2>/dev/null | tr '\n' ' ' | head -c 240)"
-		log_err "failed to generate config: ${gen_err}"
-		rm -f "$TMP_CONF"
-		if [ ! -f "$CONF_FILE" ]; then
-			"$TPROXY_SCRIPT" stop >/dev/null 2>&1
-			return 1
-		fi
-		log_err "using existing config; applying current transparent-proxy state"
-		procd_open_instance "xray"
-		procd_set_param command "$XRAY_BIN" run -c "$CONF_FILE"
-		procd_set_param env XRAY_LOCATION_ASSET="$asset_dir"
-		procd_set_param file /etc/config/manaray
-		procd_set_param respawn 3600 5 5
-		procd_set_param stdout 1
-		procd_set_param stderr 1
-		procd_close_instance
-		if [ "$enable_tproxy" = "1" ]; then
-			ensure_fw4_include
-			"$TPROXY_SCRIPT" start >/dev/null 2>&1 || log_err "failed to apply tproxy rules (fallback config)"
-		else
-			"$TPROXY_SCRIPT" stop >/dev/null 2>&1
-			remove_fw4_include
-		fi
-		return 0
 	fi
 
-	if ! XRAY_LOCATION_ASSET="$asset_dir" "$XRAY_BIN" run -test -c "$TMP_CONF" >"$CONF_DIR/test.log" 2>&1; then
-		local test_err
-		test_err="$(tail -n 5 "$CONF_DIR/test.log" 2>/dev/null | tr '\n' ' ' | head -c 240)"
-		log_err "xray config test failed: ${test_err}"
-		rm -f "$TMP_CONF"
-		if [ ! -f "$CONF_FILE" ]; then
-			"$TPROXY_SCRIPT" stop >/dev/null 2>&1
-			return 1
-		fi
-		log_err "using existing config; applying current transparent-proxy state"
-		procd_open_instance "xray"
-		procd_set_param command "$XRAY_BIN" run -c "$CONF_FILE"
-		procd_set_param env XRAY_LOCATION_ASSET="$asset_dir"
-		procd_set_param file /etc/config/manaray
-		procd_set_param respawn 3600 5 5
-		procd_set_param stdout 1
-		procd_set_param stderr 1
-		procd_close_instance
-		if [ "$enable_tproxy" = "1" ]; then
-			ensure_fw4_include
-			"$TPROXY_SCRIPT" start >/dev/null 2>&1 || log_err "failed to apply tproxy rules (fallback config)"
-		else
-			"$TPROXY_SCRIPT" stop >/dev/null 2>&1
-			remove_fw4_include
-		fi
-		return 0
+	mkdir -p "$RUNTIME_DIR"
+
+	if ! /usr/bin/ucode "$GEN_SCRIPT"; then
+		logger -t "$NAME" "配置生成或 xray run -test 校验失败，终止启动"
+		return 1
 	fi
 
-	mv -f "$TMP_CONF" "$CONF_FILE"
+	if [ ! -s "$CONFIG_FILE" ]; then
+		logger -t "$NAME" "正式配置文件不存在或为空: ${CONFIG_FILE}"
+		return 1
+	fi
 
-	procd_open_instance "xray"
-	procd_set_param command "$XRAY_BIN" run -c "$CONF_FILE"
+	procd_open_instance "$NAME"
+	procd_set_param command "$xray_bin" run -c "$CONFIG_FILE"
 	procd_set_param env XRAY_LOCATION_ASSET="$asset_dir"
-	procd_set_param file /etc/config/manaray
 	procd_set_param respawn 3600 5 5
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_close_instance
 
-	if [ "$enable_tproxy" = "1" ]; then
-		ensure_fw4_include
-		"$TPROXY_SCRIPT" start >/dev/null 2>&1 || \
-			log_err "failed to apply tproxy rules"
+	if [ "$proxy_mode" = "tproxy" ] || [ "$proxy_mode" = "redirect" ]; then
+		"$TPROXY_SCRIPT" restart >/dev/null 2>&1 || logger -t "$NAME" "透明代理规则应用失败"
 	else
-		"$TPROXY_SCRIPT" stop >/dev/null 2>&1
-		remove_fw4_include
+		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
 	fi
 }
 
@@ -239,18 +94,11 @@ stop_service() {
 	"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
 }
 
-service_triggers() {
-	procd_add_reload_trigger "manaray"
-}
-
 reload_service() {
-	local enabled
-	config_load manaray
-	config_get_bool enabled global enabled 0
-	if [ "$enabled" != "1" ]; then
-		stop
-		return 0
-	fi
 	stop
 	start
+}
+
+service_triggers() {
+	procd_add_reload_trigger "$NAME"
 }

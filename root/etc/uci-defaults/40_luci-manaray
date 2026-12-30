@@ -1,20 +1,15 @@
 #!/bin/sh
 
-chmod +x /etc/init.d/manaray 2>/dev/null
-chmod +x /usr/libexec/manaray/tproxy.sh 2>/dev/null
-chmod +x /usr/libexec/manaray/fw4-hook.sh 2>/dev/null
-chmod +x /usr/libexec/manaray/gen_config.uc 2>/dev/null
-chmod +x /usr/libexec/manaray/sub_update.uc 2>/dev/null
-chmod +x /usr/libexec/manaray/geo_update.uc 2>/dev/null
-chmod +x /usr/libexec/manaray/dep_check.sh 2>/dev/null
+mkdir -p /var/etc/manaray
 
-# Best-effort dependency check/install (do not fail uci-defaults).
-if [ -x /usr/libexec/manaray/dep_check.sh ]; then
-	/usr/libexec/manaray/dep_check.sh install >/tmp/manaray-dep-install.log 2>&1 || true
-fi
+chmod 755 /etc/init.d/manaray 2>/dev/null || true
+chmod 755 /usr/libexec/manaray/*.sh 2>/dev/null || true
+chmod 755 /usr/libexec/manaray/*.uc 2>/dev/null || true
 
-rm -rf /tmp/luci-indexcache /tmp/luci-indexcache.* /tmp/luci-modulecache/ 2>/dev/null
-/etc/init.d/rpcd reload 2>/dev/null
-/etc/init.d/uhttpd reload 2>/dev/null
+rm -f /tmp/luci-indexcache*
+rm -rf /tmp/luci-modulecache
+
+/etc/init.d/rpcd reload >/dev/null 2>&1 || true
+/etc/init.d/uhttpd reload >/dev/null 2>&1 || true
 
 exit 0

@@ -1,220 +1,37 @@
-/* ManaRay LuCI local layout tweaks (scoped). */
-
-/* ===== 基本设置（overview）两列 ===== */
-#cbi-manaray-global.cbi-section-node,
-#cbi-manaray-global > .cbi-section-node {
-  display: grid !important;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 24px;
-  row-gap: 0;
-}
-#cbi-manaray-global.cbi-section-node > .cbi-value,
-#cbi-manaray-global > .cbi-section-node > .cbi-value {
-  margin: 0;
-  min-width: 0;
-}
-#cbi-manaray-global .cbi-value[data-name="_proxy_mode_ui"] {
-  grid-column: 1 / -1;
-}
-/* 基本设置：左对齐、上下居中 */
-#cbi-manaray-global .cbi-value {
-  align-items: center !important;
-}
-#cbi-manaray-global .cbi-value-title {
-  text-align: left !important;
-  padding-top: 0 !important;
-}
-#cbi-manaray-global .cbi-value-field {
-  text-align: left !important;
-  display: flex !important;
-  align-items: center !important;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-#cbi-manaray-global .cbi-value-field > .cbi-value-description {
-  flex-basis: 100%;
-}
-#cbi-manaray-global .cbi-value-field,
-#cbi-manaray-rules .cbi-value-field {
-  min-width: 0;
-}
-#cbi-manaray-global .cbi-value-field {
-  padding-left: 0 !important;
-  margin-left: 0 !important;
-}
-#cbi-manaray-global .cbi-input-text,
-#cbi-manaray-global .cbi-input-select,
-#cbi-manaray-global .cbi-input-password {
-  max-width: 161px;
-  width: 100%;
-  box-sizing: border-box;
+/* ManaRay 局部样式：仅保留组件排版与语义徽标，避免硬编码正文/背景色 */
+.manaray-view .cbi-section + .cbi-section {
+	margin-top: 12px;
 }
 
-/* ===== 路由策略（rules）两列 ===== */
-#cbi-manaray-rules.cbi-section-node,
-#cbi-manaray-rules > .cbi-section-node {
-  display: grid !important;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 24px;
-  row-gap: 0;
-}
-#cbi-manaray-rules.cbi-section-node > .cbi-value,
-#cbi-manaray-rules > .cbi-section-node > .cbi-value {
-  margin: 0;
-  min-width: 0;
-}
-#cbi-manaray-rules .cbi-value-title {
-  padding-left: 0 !important;
-  padding-right: 8px !important;
-  width: 140px !important;
-  min-width: 0 !important;
-}
-#cbi-manaray-rules .cbi-value-field {
-  padding-left: 0 !important;
+.manaray-view .label {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 3px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.4;
 }
 
-/* 规则输入框：固定尺寸（不影响分流模式/更新源） */
-#cbi-manaray-rules .cbi-value:not([data-name="mode"]):not([data-name="geo_source"]) .cbi-input-text,
-#cbi-manaray-rules .cbi-value:not([data-name="mode"]):not([data-name="geo_source"]) .cbi-input-select,
-#cbi-manaray-rules .cbi-value:not([data-name="mode"]):not([data-name="geo_source"]) .cbi-input-password,
-#cbi-manaray-rules .cbi-value:not([data-name="mode"]):not([data-name="geo_source"]) .cbi-dynlist input {
-  width: 81px !important;
-  min-width: 81px !important;
-  max-width: 81px !important;
-  min-height: 34px !important;
-  height: 34px !important;
-  box-sizing: border-box !important;
-  resize: none !important;
-}
-#cbi-manaray-rules .cbi-value:not([data-name="mode"]):not([data-name="geo_source"]) textarea {
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: 260px !important;
-  min-height: 72px !important;
-  height: 72px !important;
-  box-sizing: border-box !important;
-  resize: none !important;
+.manaray-view .label.success {
+	background-color: #2b8a3e;
+	color: #ffffff;
 }
 
-/* 更新源下拉框：字体与标签一致，高度减2/3，长度增1/2 */
-#cbi-manaray-rules .cbi-value[data-name="geo_source"] .cbi-input-select,
-#cbi-manaray-rules .cbi-value[data-name="geo_source"] select {
-  width: 15em !important;
-  max-width: 100% !important;
-  min-width: 0 !important;
-  height: 36px !important;
-  min-height: 36px !important;
-  padding: 0 4px !important;
-  line-height: 36px !important;
-  font-size: 13px !important;
-  box-sizing: border-box !important;
+.manaray-view .label.danger {
+	background-color: #c92a2a;
+	color: #ffffff;
 }
 
-/* ===== 通用：对齐与防溢出 ===== */
-#cbi-manaray .cbi-value {
-  align-items: center !important;
-}
-#cbi-manaray .cbi-value-title {
-  text-align: left !important;
-  padding-top: 0 !important;
-}
-#cbi-manaray .cbi-value-field {
-  text-align: left !important;
-}
-#cbi-manaray .cbi-section-descr,
-#cbi-manaray .cbi-map-descr,
-#cbi-manaray p {
-  text-align: left;
-}
-#cbi-manaray td,
-#cbi-manaray th {
-  vertical-align: middle !important;
-  text-align: left !important;
-}
-#cbi-manaray {
-  overflow-x: hidden;
-}
-#cbi-manaray textarea {
-  resize: none !important;
-}
-#cbi-manaray input[type="text"],
-#cbi-manaray input[type="password"],
-#cbi-manaray select,
-#cbi-manaray .cbi-input-text,
-#cbi-manaray .cbi-input-select,
-#cbi-manaray .cbi-input-password {
-  box-sizing: border-box;
-  max-width: 100%;
-}
-#cbi-manaray .cbi-value-field {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-#cbi-manaray .cbi-dynlist {
-  min-width: 0;
-  max-width: 100%;
-}
-#cbi-manaray .cbi-dynlist > .item {
-  max-width: 100%;
+.manaray-view .manaray-log-pre {
+	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+	white-space: pre-wrap;
+	word-break: break-word;
+	max-height: 420px;
+	overflow: auto;
+	padding: 12px;
 }
 
-/* ===== 节点/订阅列表 ===== */
-#cbi-manaray-node .cbi-section-table td,
-#cbi-manaray-node .cbi-section-table th {
-  padding: 4px 6px;
-}
-
-/* 节点/订阅弹窗：缩小表单行间距 */
-body[data-page^="admin-services-manaray"] .modal .cbi-value {
-  padding: 3px 0 !important;
-  margin: 0 !important;
-  min-height: 0 !important;
-}
-body[data-page^="admin-services-manaray"] .modal .cbi-value-title,
-body[data-page^="admin-services-manaray"] .modal .cbi-value-field {
-  padding-top: 2px !important;
-  padding-bottom: 2px !important;
-  min-height: 0 !important;
-}
-body[data-page^="admin-services-manaray"] .modal .cbi-section-node {
-  padding-top: 0 !important;
-}
-#cbi-manaray-node .cbi-section-table td[data-name="name"],
-#cbi-manaray-node .cbi-section-table td[data-name="address"] {
-  white-space: normal;
-  word-break: break-word;
-}
-#cbi-manaray-node .cbi-section-actions .cbi-button,
-#cbi-manaray-node .cbi-section-actions .btn {
-  padding: 3px 7px;
-  margin-right: 3px;
-}
-#cbi-manaray-node .cbi-section-table {
-  width: 100%;
-  table-layout: auto;
-}
-#cbi-manaray-node .cbi-section-actions,
-#cbi-manaray-subscribe .cbi-section-actions {
-  text-align: left !important;
-}
-
-/* ===== 移动端 ===== */
-@media (max-width: 900px) {
-  #cbi-manaray-global.cbi-section-node,
-  #cbi-manaray-global > .cbi-section-node,
-  #cbi-manaray-rules.cbi-section-node,
-  #cbi-manaray-rules > .cbi-section-node {
-    grid-template-columns: 1fr !important;
-  }
-  #cbi-manaray-global .cbi-input-text,
-  #cbi-manaray-global .cbi-input-select,
-  #cbi-manaray-global .cbi-input-password,
-  #cbi-manaray-rules .cbi-input-text,
-  #cbi-manaray-rules .cbi-input-select,
-  #cbi-manaray-rules .cbi-input-password,
-  #cbi-manaray-rules textarea {
-    max-width: 100% !important;
-    width: 100% !important;
-    min-width: 0 !important;
-  }
+.manaray-nodes-wrap .cbi-section-table .btn + .btn,
+.manaray-subs-wrap .cbi-section-table .btn + .btn {
+	margin-left: 4px;
 }

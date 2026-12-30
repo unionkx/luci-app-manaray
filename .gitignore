@@ -1,6 +1,17 @@
-*.ipk
+# 构建与临时产物
 *.apk
-*.log
+*.ipk
 *.tmp
+*.bak
+dist/
+bin/
+build_dir/
+
+# 编辑器与系统缓存
 .DS_Store
 Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
