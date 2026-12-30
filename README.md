@@ -32,6 +32,8 @@
 - 透明代理内核模块：`kmod-nft-tproxy kmod-nft-socket`（内核/vermagic 相关，建议由固件/内核源匹配安装）
 - Geo 数据：`/usr/share/xray`（或 `/usr/share/v2ray`）下的 `geoip.dat`、`geosite.dat`
 
+**Xray 版本基线**：本插件当前基于 Xray-core v26.11.9（OpenWrt 25.12 官方仓库）配置格式（`vnext/servers`），暂不迁移到 v26.12.22+ 的扁平 `settings` 格式。
+
 ```sh
 apk update
 apk add luci-base ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus kmod-nft-tproxy kmod-nft-socket ip-full curl ca-bundle
