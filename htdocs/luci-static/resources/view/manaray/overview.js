@@ -15,7 +15,8 @@ var callCheckGeo = rpc.declare({ object: 'luci.manaray', method: 'check_geo_upda
 
 function badge(ok, yesText, noText) {
 	return E('span', {
-		'style': 'display:inline-block;padding:2px 8px;border-radius:4px;font-size:12px;color:#fff;background:' + (ok ? '#2b8a3e' : '#c92a2a')
+		'class': 'label ' + (ok ? 'success' : 'danger'),
+		'style': 'display:inline-block;padding:2px 8px;border-radius:4px;font-size:12px;line-height:1.4;color:#fff;background:' + (ok ? '#2b8a3e' : '#c92a2a')
 	}, ok ? yesText : noText);
 }
 
@@ -27,7 +28,7 @@ function renderStatusContent(st) {
 			E('td', { 'class': 'td left' }, [
 				badge(st.running, _('运行中') + (st.pid ? ' (PID ' + st.pid + ')' : ''), _('已停止')),
 				'  ',
-				E('span', { 'style': 'color:#666;font-size:12px;' }, st.xray_version || ''),
+				E('span', { 'style': 'opacity:.8;font-size:12px;' }, st.xray_version || ''),
 				st.xray_bin ? E('div', { 'style': 'color:#888;font-size:11px;margin-top:2px;' }, _('二进制') + ': ' + st.xray_bin) : ''
 			])
 		]),
@@ -36,7 +37,7 @@ function renderStatusContent(st) {
 			E('td', { 'class': 'td left' }, [
 				badge(st.tproxy_active, _('已启用'), _('未启用')),
 				'  ',
-				E('span', { 'style': 'color:#666;font-size:12px;' },
+				E('span', { 'style': 'opacity:.8;font-size:12px;' },
 					st.tproxy_active
 						? ((st.proxy_mode || 'tproxy').toUpperCase() + ' · IPv4: ' + (st.route_v4_active ? 'OK' : 'OFF') + ' / IPv6: ' + ((st.ipv6_proxy === '1' || st.ipv6_proxy === 1) ? (st.route_v6_active ? 'OK' : 'OFF') : 'Disabled'))
 						: _('当前未运行'))
@@ -119,25 +120,19 @@ return view.extend({
 			o.value(n['.name'], '[' + (n.protocol || 'vmess').toUpperCase() + '] ' + label);
 		});
 
-		o = s.option(form.Flag, 'enable_transparent', _('启用透明代理'),
-			_('使用 fw4/nftables 接管局域网流量。关闭软/硬件 Flow Offloading 以避免绕过代理规则。'));
-		o.rmempty = false;
-
 		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'));
-		o.value('tproxy', _('TPROXY（TCP/UDP）'));
-		o.value('redirect', _('REDIRECT（仅 TCP）'));
-		o.depends('enable_transparent', '1');
+		o.value('tproxy', _('TPROXY（TCP/UDP，透明代理）'));
+		o.value('redirect', _('REDIRECT（仅 TCP，透明代理）'));
 		o.default = 'tproxy';
 		o.rmempty = false;
-		o.description = _('TPROXY 支持 TCP/UDP；REDIRECT 仅适用于 TCP，不承诺 UDP/IPv6 能力。');
+		o.description = _('选择透明代理模式后，开启“启用 ManaRay”即会随服务一起启动透明代理。TPROXY 支持 TCP/UDP；REDIRECT 仅适用于 TCP。');
 
 		o = s.option(form.Flag, 'ipv6_proxy', _('启用 IPv6 双栈'));
-		o.depends({ 'enable_transparent': '1', 'proxy_mode': 'tproxy' });
-		o.default = '1';
+		o.depends('proxy_mode', 'tproxy');
+		o.default = '0';
 		o.rmempty = false;
 
 		o = s.option(form.Value, 'lan_ifname', _('LAN 接口'));
-		o.depends('enable_transparent', '1');
 		o.default = 'br-lan';
 		o.placeholder = 'br-lan';
 
@@ -146,7 +141,6 @@ return view.extend({
 		o.default = '10808';
 
 		o = s.option(form.Value, 'tproxy_port', _('TPROXY / REDIRECT 监听端口'));
-		o.depends('enable_transparent', '1');
 		o.datatype = 'port';
 		o.default = '10809';
 
@@ -205,7 +199,7 @@ return view.extend({
 		o.rmempty = false;
 
 		var geoBar = E('div', { 'class': 'cbi-section' }, [
-			E('p', { 'style': 'color:#666;margin-bottom:8px;' }, _('更新规则数据后无需改节点配置；失败时保留旧文件。')),
+			E('p', { 'style': 'opacity:.8;margin-bottom:8px;' }, _('更新规则数据后无需改节点配置；失败时保留旧文件。')),
 			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' }, [
 				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() {
 					ui.showModal(_('正在更新 GeoIP'), [E('p', { 'class': 'spinning' }, _('正在下载 GeoIP 数据...'))]);

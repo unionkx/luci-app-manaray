@@ -54,7 +54,9 @@ function get_status() {
 	let asset_dir = g.asset_dir || '/usr/share/xray';
 	let has_geosite = (stat(asset_dir + '/geosite.dat') != null);
 	let has_geoip = (stat(asset_dir + '/geoip.dat') != null);
-	let ipv6_proxy = (g.enable_transparent || g.enable_tproxy || '0') == '1' ? (g.ipv6_proxy || '1') : '0';
+	let pmode = g.proxy_mode || 'tproxy';
+	let etp = (pmode == 'none' || pmode == 'off' || pmode == 'disabled' || pmode == '0') ? '0' : ((pmode == 'tproxy' || pmode == 'redirect') ? '1' : ((g.enable_transparent || g.enable_tproxy || '0') == '1' ? '1' : '0'));
+	let ipv6_proxy = etp == '1' ? (g.ipv6_proxy || '0') : '0';
 
 	let node_count = 0;
 	uci.foreach('manaray', 'node', () => { node_count++; });
@@ -62,8 +64,8 @@ function get_status() {
 
 	return {
 		enabled: g.enabled || '0',
-		enable_tproxy: g.enable_transparent || g.enable_tproxy || '0',
-		enable_transparent: g.enable_transparent || g.enable_tproxy || '0',
+		enable_tproxy: etp,
+		enable_transparent: etp,
 		ipv6_proxy: ipv6_proxy,
 		proxy_mode: g.proxy_mode || 'tproxy',
 		current_node: cur_id,

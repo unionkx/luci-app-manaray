@@ -202,9 +202,13 @@ let tproxy_port = as_int(g.tproxy_port, 10809);
 let outbound_mark = as_int(g.outbound_mark, 255);
 let enable_transparent = g.enable_transparent;
 let enable_tproxy = (enable_transparent == null || enable_transparent == '')
-	? as_bool(g.enable_tproxy, true)
-	: as_bool(enable_transparent, true);
+	? as_bool(g.enable_tproxy, false)
+	: as_bool(enable_transparent, false);
 let proxy_mode = g.proxy_mode || 'tproxy';
+if (proxy_mode == 'none' || proxy_mode == 'off' || proxy_mode == 'disabled' || proxy_mode == '0')
+	enable_tproxy = false;
+else if (proxy_mode == 'tproxy' || proxy_mode == 'redirect')
+	enable_tproxy = true;
 if (proxy_mode != 'tproxy' && proxy_mode != 'redirect') proxy_mode = 'tproxy';
 let loglevel = g.loglevel || 'warning';
 let dns_foreign = trim(g.dns_foreign || '1.1.1.1');

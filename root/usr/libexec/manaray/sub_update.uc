@@ -94,6 +94,7 @@ function parse_vmess(line) {
 	}
 	if (type(j) != 'object' || !j.add || !j.id) return null;
 	let net = lc(j.net || 'tcp');
+	if (net == 'raw') net = 'tcp';
 	if (net != 'tcp' && net != 'ws' && net != 'grpc' && net != 'httpupgrade') net = 'tcp';
 	let sec = (lc(j.tls || '') == 'tls') ? 'tls' : 'none';
 	return {
@@ -119,7 +120,8 @@ function parse_vless(line) {
 	let p = parse_url_parts(substr(line, 8));
 	if (!p) return null;
 	let q = p.query;
-	let net = lc(q.type || 'tcp');
+	let net = lc(q.type || q.net || 'tcp');
+	if (net == 'raw') net = 'tcp';
 	if (net != 'tcp' && net != 'ws' && net != 'grpc' && net != 'httpupgrade') net = 'tcp';
 	let sec = lc(q.security || 'none');
 	if (sec != 'tls' && sec != 'reality') sec = 'none';
@@ -150,7 +152,8 @@ function parse_trojan(line) {
 	let p = parse_url_parts(substr(line, 9));
 	if (!p) return null;
 	let q = p.query;
-	let net = lc(q.type || 'tcp');
+	let net = lc(q.type || q.net || 'tcp');
+	if (net == 'raw') net = 'tcp';
 	if (net != 'tcp' && net != 'ws' && net != 'grpc' && net != 'httpupgrade') net = 'tcp';
 	let sec = lc(q.security || 'tls');
 	if (sec != 'none' && sec != 'reality') sec = 'tls';

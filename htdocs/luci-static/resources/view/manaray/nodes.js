@@ -12,6 +12,13 @@ var callSetCurrent = rpc.declare({
 	expect: {}
 });
 
+var callServiceAction = rpc.declare({
+	object: 'luci.manaray',
+	method: 'service_action',
+	params: ['action'],
+	expect: {}
+});
+
 return view.extend({
 	load: function() {
 		return uci.load('manaray');
@@ -44,11 +51,12 @@ return view.extend({
 				'click': ui.createHandlerFn(this, function() {
 					return callSetCurrent(section_id).then(function(res) {
 						if (res && res.ok) {
-							ui.addNotification(null, E('p', {}, _('已切换当前节点。')), 'info');
-							window.location.reload();
-						} else {
-							ui.addNotification(null, E('p', {}, _('切换节点失败。')), 'error');
+							return callServiceAction('reload').catch(function() { return null; }).then(function() {
+								ui.addNotification(null, E('p', {}, _('已切换当前节点并应用。')), 'info');
+								window.location.reload();
+							});
 						}
+						ui.addNotification(null, E('p', {}, _('切换节点失败。')), 'error');
 					});
 				})
 			}, isCurrent ? _('使用中') : _('启用'));
@@ -96,7 +104,7 @@ return view.extend({
 		o.modalonly = false;
 
 		// Protocol-specific fields (modal only)
-		o = s.option(form.Value, 'uuid', _('UUID（必填）'));
+		o = s.option(form.Value, 'uuid', _('UUID（VMess/VLESS 必填）'));
 		o.depends('protocol', 'vmess');
 		o.depends('protocol', 'vless');
 		o.rmempty = false;

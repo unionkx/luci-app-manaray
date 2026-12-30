@@ -107,13 +107,15 @@ start_service() {
 	config_load manaray
 	config_get_bool enabled global enabled 0
 	config_get_bool enable_transparent global enable_transparent ""
-	config_get_bool enable_tproxy global enable_tproxy 1
+	config_get_bool enable_tproxy global enable_tproxy 0
+	config_get proxy_mode global proxy_mode "tproxy"
 	if [ -n "$enable_transparent" ]; then
 		enable_tproxy="$enable_transparent"
-	else
-		enable_tproxy="$enable_tproxy"
 	fi
-	config_get proxy_mode global proxy_mode "tproxy"
+	case "$proxy_mode" in
+		none|off|disabled|0) enable_tproxy="0" ;;
+		tproxy|redirect) enable_tproxy="1" ;;
+	esac
 	config_get asset_dir global asset_dir "/usr/share/xray"
 
 	if [ "$enabled" != "1" ]; then

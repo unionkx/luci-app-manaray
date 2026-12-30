@@ -13,10 +13,10 @@ function renderDiag(st) {
 	return E('table', { 'class': 'table' }, [
 		E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left', 'width': '28%' }, _('服务启用 / 运行状态')),
-			E('td', { 'class': 'td left' }, ((st.enabled === '1' || st.enabled === 1 || st.enabled === true) ? '已启用' : '已禁用') + ' / ' + (st.running ? '运行中 (PID ' + (st.pid || '') + ')' : '已停止'))
+			E('td', { 'class': 'td left' }, ((st.enabled === '1' || st.enabled === 1 || st.enabled === true) ? _('已启用') : _('已禁用')) + ' / ' + (st.running ? _('运行中') + ' (PID ' + (st.pid || '') + ')' : _('已停止')))
 		]),
 		E('tr', { 'class': 'tr' }, [E('td', { 'class': 'td left' }, _('Xray 版本')), E('td', { 'class': 'td left' }, st.xray_version || '-')]),
-		E('tr', { 'class': 'tr' }, [E('td', { 'class': 'td left' }, _('接管方式')), E('td', { 'class': 'td left' }, (st.proxy_mode || 'tproxy') + ' · IPv6 ' + ((st.ipv6_proxy === '1' || st.ipv6_proxy === 1) ? '启用' : '关闭'))]),
+		E('tr', { 'class': 'tr' }, [E('td', { 'class': 'td left' }, _('接管方式')), E('td', { 'class': 'td left' }, (st.proxy_mode || 'tproxy') + ' · IPv6 ' + ((st.ipv6_proxy === '1' || st.ipv6_proxy === 1) ? _('启用') : _('关闭')))]),
 		E('tr', { 'class': 'tr' }, [E('td', { 'class': 'td left' }, _('规则库目录')), E('td', { 'class': 'td left' }, st.asset_dir || '/usr/share/xray')]),
 		E('tr', { 'class': 'tr' }, [E('td', { 'class': 'td left' }, _('端口（SOCKS5 / TPROXY）')), E('td', { 'class': 'td left' }, (st.socks_port || 10808) + ' / ' + (st.tproxy_port || 10809))]),
 		E('tr', { 'class': 'tr' }, [E('td', { 'class': 'td left' }, _('透明代理状态')), E('td', { 'class': 'td left' },
@@ -25,7 +25,11 @@ function renderDiag(st) {
 }
 
 function preBox(id, text) {
-	return E('pre', { 'id': id, 'style': 'max-height:320px;overflow:auto;background:#111;color:#d8dee9;padding:10px;border-radius:4px;font-size:12px;white-space:pre-wrap;' }, text || _('（无日志）'));
+	return E('pre', {
+		'id': id,
+		'class': 'command-output',
+		'style': 'max-height:320px;overflow:auto;padding:10px;border-radius:4px;font-size:12px;white-space:pre-wrap;border:1px solid var(--border-color-medium,#d4d4d4);background:var(--background-color-low,#f7f7f7);color:inherit;'
+	}, text || _('（无日志）'));
 }
 
 return view.extend({

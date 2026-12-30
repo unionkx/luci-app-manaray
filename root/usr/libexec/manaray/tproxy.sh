@@ -65,9 +65,13 @@ load_opts() {
 	TPROXY_MARK="$(uci -q get manaray.global.tproxy_mark || echo 0x1)"
 	ROUTE_TABLE="$(uci -q get manaray.global.route_table || echo 100)"
 	OUTBOUND_MARK="$(uci -q get manaray.global.outbound_mark || echo 255)"
-	IPV6_PROXY="$(uci -q get manaray.global.ipv6_proxy || echo 1)"
+	IPV6_PROXY="$(uci -q get manaray.global.ipv6_proxy || echo 0)"
 	LAN_IFNAME="$(uci -q get manaray.global.lan_ifname || echo br-lan)"
 	PROXY_MODE="$(uci -q get manaray.global.proxy_mode || echo tproxy)"
+	case "$PROXY_MODE" in
+		none|off|disabled|0) TPROXY_ENABLED="0" ;;
+		tproxy|redirect) TPROXY_ENABLED="1" ;;
+	esac
 	[ "$PROXY_MODE" = "redirect" ] && IPV6_PROXY="0"
 	validate_opts
 }

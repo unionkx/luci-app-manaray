@@ -67,7 +67,7 @@ return view.extend({
 
 		var actionBar = E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('GeoIP / GeoSite 规则数据更新')),
-			E('p', { 'style': 'color:#666' }, _('更新规则数据后无需改节点配置；失败时保留旧文件。')),
+			E('p', { 'style': 'opacity:.8' }, _('更新规则数据后无需改节点配置；失败时保留旧文件。')),
 			E('p', {}, _('GeoIP 和 GeoSite 可使用以下更新源：')),
 			E('div', { 'style': 'margin:6px 0' }, [
 				E('code', {}, 'https://github.com/XTLS/Xray-rules-dat/releases'),
