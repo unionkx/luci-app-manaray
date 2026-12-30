@@ -74,11 +74,17 @@ return view.extend({
 				E('br'),
 				E('code', {}, 'https://github.com/v2fly/domain-list-community/releases')
 			]),
+			E('p', { 'style': 'opacity:.8;margin:6px 0 0;' }, _('注意：domain-list-community 仅提供 GeoSite（dlc.dat）；GeoIP 请使用 Xray-rules-dat。')),
 			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' }, [
 				E('button', {
 					'class': 'cbi-button cbi-button-apply',
 					'click': function() {
-						ui.showModal(_('Updating GeoIP'), [E('p', { 'class': 'spinning' }, _('Downloading GeoIP data...'))]);
+						var src = uci.get('manaray', 'rules', 'geo_source') || 'xray-rules-dat';
+						if (src === 'domain-list-community') {
+							ui.addNotification(null, E('p', {}, _('domain-list-community 仅提供 GeoSite，不提供 GeoIP。请将更新源切换为 Xray-rules-dat 后再更新 GeoIP。')), 'warning');
+							return;
+						}
+						ui.showModal(_('正在更新 GeoIP'), [E('p', { 'class': 'spinning' }, _('正在下载 GeoIP 数据...'))]);
 						callUpdateGeoIP().then(function(r) {
 							ui.hideModal();
 							if (r && r.ok)
@@ -94,7 +100,7 @@ return view.extend({
 				E('button', {
 					'class': 'cbi-button cbi-button-apply',
 					'click': function() {
-						ui.showModal(_('Updating GeoSite'), [E('p', { 'class': 'spinning' }, _('Downloading GeoSite data...'))]);
+						ui.showModal(_('正在更新 GeoSite'), [E('p', { 'class': 'spinning' }, _('正在下载 GeoSite 数据...'))]);
 						callUpdateGeoSite().then(function(r) {
 							ui.hideModal();
 							if (r && r.ok)
@@ -110,7 +116,7 @@ return view.extend({
 				E('button', {
 					'class': 'cbi-button cbi-button-action',
 					'click': function() {
-						ui.showModal(_('Checking Geo Update Source'), [E('p', { 'class': 'spinning' }, _('Checking update source...'))]);
+						ui.showModal(_('检查更新源'), [E('p', { 'class': 'spinning' }, _('正在检查更新源...'))]);
 						callCheckGeo().then(function(r) {
 							ui.hideModal();
 							var src = (r && r.source) || 'xray-rules-dat';

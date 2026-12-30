@@ -73,7 +73,7 @@ return view.extend({
 			E('div', { 'class': 'alert-message warning', 'style': 'margin-bottom:10px;' },
 				_('使用 TPROXY 透明代理时，请在防火墙中关闭软件/硬件 Flow Offloading；REDIRECT 模式仅适用于 TCP，不承诺 UDP/IPv6 能力。')),
 			E('h3', {}, _('服务状态')),
-			renderStatusContent(status),
+			E('div', { 'id': 'manaray-status-content' }, [renderStatusContent(status)]),
 			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' }, [
 				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() {
 					ui.showModal(_('测试代理'), [E('p', { 'class': 'spinning' }, _('正在测试 SOCKS5 连通性...'))]);
@@ -91,8 +91,11 @@ return view.extend({
 						return new Promise(function(resolve) { setTimeout(resolve, 1500); }).then(callStatus);
 					}).then(function(st) {
 						ui.hideModal();
-						var el = document.getElementById('manaray-status-box');
-						if (el && st) el.replaceChild(renderStatusContent(st), el.children[1]);
+						var el = document.getElementById('manaray-status-content');
+						if (el && st) {
+							el.innerHTML = '';
+							el.appendChild(renderStatusContent(st));
+						}
 						ui.addNotification(null, E('p', {}, _('ManaRay 已重启。')), 'info');
 					}).catch(function(e) { ui.hideModal(); ui.addNotification(null, E('p', {}, _('重启失败：') + e.message), 'error'); });
 				} }, _('重启服务'))
@@ -101,8 +104,11 @@ return view.extend({
 
 		poll.add(function() {
 			return callStatus().then(function(st) {
-				var el = document.getElementById('manaray-status-box');
-				if (el && el.children[1]) el.replaceChild(renderStatusContent(st), el.children[1]);
+				var el = document.getElementById('manaray-status-content');
+				if (el) {
+					el.innerHTML = '';
+					el.appendChild(renderStatusContent(st));
+				}
 			});
 		}, 5);
 
@@ -120,21 +126,28 @@ return view.extend({
 			o.value(n['.name'], '[' + (n.protocol || 'vmess').toUpperCase() + '] ' + label);
 		});
 
+		o = s.option(form.Flag, 'enable_transparent', _('启用透明代理'));
+		o.default = '1';
+		o.rmempty = false;
+		o.description = _('关闭后仅保留本地 SOCKS5 代理，不接管 LAN 透明流量。');
+
 		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'));
 		o.value('tproxy', _('TPROXY（TCP/UDP，透明代理）'));
 		o.value('redirect', _('REDIRECT（仅 TCP，透明代理）'));
 		o.default = 'tproxy';
 		o.rmempty = false;
-		o.description = _('选择透明代理模式后，开启“启用 ManaRay”即会随服务一起启动透明代理。TPROXY 支持 TCP/UDP；REDIRECT 仅适用于 TCP。');
+		o.depends('enable_transparent', '1');
+		o.description = _('TPROXY 支持 TCP/UDP；REDIRECT 仅适用于 TCP，不承诺 UDP/IPv6。');
 
 		o = s.option(form.Flag, 'ipv6_proxy', _('启用 IPv6 双栈'));
-		o.depends('proxy_mode', 'tproxy');
-		o.default = '0';
+		o.depends({ 'enable_transparent': '1', 'proxy_mode': 'tproxy' });
+		o.default = '1';
 		o.rmempty = false;
 
 		o = s.option(form.Value, 'lan_ifname', _('LAN 接口'));
 		o.default = 'br-lan';
 		o.placeholder = 'br-lan';
+		o.depends('enable_transparent', '1');
 
 		o = s.option(form.Value, 'socks_port', _('本地 SOCKS5 端口'));
 		o.datatype = 'port';
@@ -143,10 +156,12 @@ return view.extend({
 		o = s.option(form.Value, 'tproxy_port', _('TPROXY / REDIRECT 监听端口'));
 		o.datatype = 'port';
 		o.default = '10809';
+		o.depends('enable_transparent', '1');
 
 		o = s.option(form.Value, 'outbound_mark', _('出站防回环标记'));
 		o.datatype = 'uinteger';
 		o.default = '255';
+		o.depends('enable_transparent', '1');
 		o.description = _('匹配 Xray 出站 sockopt.mark 与 nftables 绕行规则（默认 255 / 0xff）。');
 
 		o = s.option(form.Value, 'dns_foreign', _('国外 DNS'));
@@ -202,6 +217,11 @@ return view.extend({
 			E('p', { 'style': 'opacity:.8;margin-bottom:8px;' }, _('更新规则数据后无需改节点配置；失败时保留旧文件。')),
 			E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' }, [
 				E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() {
+					var src = uci.get('manaray', 'rules', 'geo_source') || 'xray-rules-dat';
+					if (src === 'domain-list-community') {
+						ui.addNotification(null, E('p', {}, _('domain-list-community 仅提供 GeoSite，不提供 GeoIP。请将更新源切换为 Xray-rules-dat 后再更新 GeoIP。')), 'warning');
+						return;
+					}
 					ui.showModal(_('正在更新 GeoIP'), [E('p', { 'class': 'spinning' }, _('正在下载 GeoIP 数据...'))]);
 					callUpdateGeoIP().then(function(r) {
 						ui.hideModal();

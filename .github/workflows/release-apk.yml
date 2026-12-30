@@ -69,7 +69,11 @@ jobs:
       - name: Download OpenWrt 25.12 SDK (x86/64)
         run: |
           set -euo pipefail
-          REL_VER="25.12.0"
+          # Prefer latest 25.12.x service release (auto-detected), fallback to a known release.
+          REL_VER="$(curl -fsSL https://downloads.openwrt.org/releases/ | grep -oE '25\.12\.[0-9]+' | sort -V | tail -n1 || true)"
+          if [ -z "${REL_VER}" ]; then
+            REL_VER="25.12.7"
+          fi
           echo "OpenWrt 25.12 release: ${REL_VER}"
           BASE_URL="https://downloads.openwrt.org/releases/${REL_VER}/targets/x86/64/"
           SDK_FILE="$(curl -fsSL "${BASE_URL}" | grep -oE 'openwrt-sdk-25\.12\.[0-9]+-x86-64_[^"]+\.tar\.zst' | head -n1)"

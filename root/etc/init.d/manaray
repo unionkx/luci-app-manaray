@@ -68,8 +68,9 @@ remove_geo_cron() {
 }
 
 setup_geo_cron() {
-	local geo_auto_update geo_source asset_dir
+	local geo_auto_update geo_auto_interval geo_source asset_dir cron_sched
 	config_get_bool geo_auto_update rules geo_auto_update 0
+	config_get geo_auto_interval rules geo_auto_interval "weekly"
 	config_get geo_source rules geo_source "xray-rules-dat"
 	config_get asset_dir global asset_dir "/usr/share/xray"
 	remove_geo_cron
@@ -83,13 +84,18 @@ setup_geo_cron() {
 		*) log_err "invalid asset_dir for auto update: $asset_dir"; return 0 ;;
 	esac
 	case "$asset_dir" in *"'"*|*"$(printf '\n')"*|*"$(printf '\r')"*) log_err "invalid asset_dir for auto update"; return 0 ;; esac
+	case "$geo_auto_interval" in
+		daily) cron_sched="0 4 * * *" ;;
+		weekly|"") cron_sched="0 4 * * 0" ;;
+		*) log_err "invalid geo_auto_interval: $geo_auto_interval (use weekly|daily)"; cron_sched="0 4 * * 0" ;;
+	esac
 	mkdir -p /etc/crontabs
 	local cmd=""
 	if [ "$geo_source" = "domain-list-community" ]; then
 		# domain-list-community provides GeoSite only; keep GeoIP source as xray-rules-dat.
-		cmd="0 4 * * 0 /usr/bin/ucode $GEO_UPDATE_SCRIPT geoip 'xray-rules-dat' '$asset_dir' >/tmp/manaray-geoip.log 2>&1; /usr/bin/ucode $GEO_UPDATE_SCRIPT geosite '$geo_source' '$asset_dir' >/tmp/manaray-geosite.log 2>&1 $CRON_TAG"
+		cmd="$cron_sched /usr/bin/ucode $GEO_UPDATE_SCRIPT geoip 'xray-rules-dat' '$asset_dir' >/tmp/manaray-geoip.log 2>&1; /usr/bin/ucode $GEO_UPDATE_SCRIPT geosite '$geo_source' '$asset_dir' >/tmp/manaray-geosite.log 2>&1 $CRON_TAG"
 	else
-		cmd="0 4 * * 0 /usr/bin/ucode $GEO_UPDATE_SCRIPT geoip '$geo_source' '$asset_dir' >/tmp/manaray-geoip.log 2>&1; /usr/bin/ucode $GEO_UPDATE_SCRIPT geosite '$geo_source' '$asset_dir' >/tmp/manaray-geosite.log 2>&1 $CRON_TAG"
+		cmd="$cron_sched /usr/bin/ucode $GEO_UPDATE_SCRIPT geoip '$geo_source' '$asset_dir' >/tmp/manaray-geoip.log 2>&1; /usr/bin/ucode $GEO_UPDATE_SCRIPT geosite '$geo_source' '$asset_dir' >/tmp/manaray-geosite.log 2>&1 $CRON_TAG"
 	fi
 	echo "$cmd" >> /etc/crontabs/root
 	chmod 600 /etc/crontabs/root 2>/dev/null || true
@@ -154,7 +160,7 @@ start_service() {
 			"$TPROXY_SCRIPT" stop >/dev/null 2>&1
 			return 1
 		fi
-		log_err "using existing config; tproxy state left unchanged"
+		log_err "using existing config; applying current transparent-proxy state"
 		procd_open_instance "xray"
 		procd_set_param command "$XRAY_BIN" run -c "$CONF_FILE"
 		procd_set_param env XRAY_LOCATION_ASSET="$asset_dir"
@@ -163,6 +169,13 @@ start_service() {
 		procd_set_param stdout 1
 		procd_set_param stderr 1
 		procd_close_instance
+		if [ "$enable_tproxy" = "1" ]; then
+			ensure_fw4_include
+			"$TPROXY_SCRIPT" start >/dev/null 2>&1 || log_err "failed to apply tproxy rules (fallback config)"
+		else
+			"$TPROXY_SCRIPT" stop >/dev/null 2>&1
+			remove_fw4_include
+		fi
 		return 0
 	fi
 
@@ -175,7 +188,7 @@ start_service() {
 			"$TPROXY_SCRIPT" stop >/dev/null 2>&1
 			return 1
 		fi
-		log_err "using existing config; tproxy state left unchanged"
+		log_err "using existing config; applying current transparent-proxy state"
 		procd_open_instance "xray"
 		procd_set_param command "$XRAY_BIN" run -c "$CONF_FILE"
 		procd_set_param env XRAY_LOCATION_ASSET="$asset_dir"
@@ -184,6 +197,13 @@ start_service() {
 		procd_set_param stdout 1
 		procd_set_param stderr 1
 		procd_close_instance
+		if [ "$enable_tproxy" = "1" ]; then
+			ensure_fw4_include
+			"$TPROXY_SCRIPT" start >/dev/null 2>&1 || log_err "failed to apply tproxy rules (fallback config)"
+		else
+			"$TPROXY_SCRIPT" stop >/dev/null 2>&1
+			remove_fw4_include
+		fi
 		return 0
 	fi
 
