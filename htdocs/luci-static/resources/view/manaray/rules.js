@@ -142,7 +142,7 @@ return view.extend({
 		]);
 
 		return m.render().then(function(mapEl) {
-			return E('div', {}, [ actionBar, mapEl ]);
+			return E('div', {}, [ mapEl, actionBar ]);
 		});
 	}
 });
