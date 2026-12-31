@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=LuCI support for ManaRay (Xray management)
-LUCI_DEPENDS:=+luci-base +rpcd +ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus +ip-full +curl +ca-bundle
+LUCI_DEPENDS:=+luci-base +rpcd +ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus +ip-full +kmod-nft-tproxy +curl +ca-bundle
 LUCI_PKGARCH:=all
 
 PKG_NAME:=luci-app-manaray
