@@ -537,8 +537,8 @@ const methods = {
 			if (type(obj) !== 'object')
 				return { ok: true, running: false, message: '' };
 			if (obj.running) {
-				let chk = command(['sh', '-c', 'pgrep -f "/usr/libexec/manaray/geo_update.uc (geoip|geosite)" >/dev/null 2>&1']);
-				if ((chk?.code ?? 1) !== 0) {
+				let rc = system("pgrep -f '/usr/libexec/manaray/geo_update.uc (geoip|geosite)' >/dev/null 2>&1");
+				if (rc !== 0) {
 					obj.running = false;
 					obj.ok = false;
 					obj.message = obj.message || 'Geo 更新进程已退出，请重试';
@@ -557,8 +557,8 @@ const methods = {
 			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
 			let st = (raw !== '') ? json(raw) : null;
 			if (type(st) === 'object' && st && st.running) {
-				let chk = command(['sh', '-c', 'pgrep -f "/usr/libexec/manaray/geo_update.uc (geoip|geosite)" >/dev/null 2>&1']);
-				if ((chk?.code ?? 1) === 0)
+				let rc = system("pgrep -f '/usr/libexec/manaray/geo_update.uc (geoip|geosite)' >/dev/null 2>&1");
+				if (rc === 0)
 					return { ok: true, started: false, running: true, kind: st.kind ?? 'geoip', source: source, message: '已有 Geo 更新任务进行中，请稍候' };
 			}
 
@@ -584,8 +584,8 @@ const methods = {
 			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
 			let st = (raw !== '') ? json(raw) : null;
 			if (type(st) === 'object' && st && st.running) {
-				let chk = command(['sh', '-c', 'pgrep -f "/usr/libexec/manaray/geo_update.uc (geosite|geosite)" >/dev/null 2>&1']);
-				if ((chk?.code ?? 1) === 0)
+				let rc = system("pgrep -f '/usr/libexec/manaray/geo_update.uc (geoip|geosite)' >/dev/null 2>&1");
+				if (rc === 0)
 					return { ok: true, started: false, running: true, kind: st.kind ?? 'geosite', source: source, message: '已有 Geo 更新任务进行中，请稍候' };
 			}
 
