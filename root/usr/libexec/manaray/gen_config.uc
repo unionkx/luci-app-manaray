@@ -33,7 +33,7 @@ function to_list(val) {
 	if (type(val) === 'array') {
 		let res = [];
 		for (let item in val) {
-			let s = trim(string(item ?? ''));
+			let s = trim(str(item ?? ''));
 			if (s !== '') push(res, s);
 		}
 		return res;
@@ -53,8 +53,13 @@ function is_valid_port(p) {
 	return (p >= 1 && p <= 65535);
 }
 
+function str(v) {
+	if (v == null)
+		return '';
+	return '' + v;
+}
 function shell_quote(s) {
-	return "'" + replace(string(s), /'/g, "'\\''") + "'";
+	return "'" + replace(str(s), /'/g, "'\\''") + "'";
 }
 
 function build_stream_settings(node, outbound_mark) {
@@ -96,9 +101,9 @@ function build_stream_settings(node, outbound_mark) {
 		let tls_obj = {
 			allowInsecure: to_bool(node.tls_insecure)
 		};
-		let sni = trim(string(node.tls_sni ?? ''));
+		let sni = trim(str(node.tls_sni ?? ''));
 		if (sni === '') {
-			let addr = trim(string(node.address ?? ''));
+			let addr = trim(str(node.address ?? ''));
 			let is_ipv4 = match(addr, /^[0-9]+(\.[0-9]+){3}$/) != null;
 			let is_ipv6 = index(addr, ':') >= 0;
 			if (addr !== '' && !is_ipv4 && !is_ipv6)
@@ -113,7 +118,7 @@ function build_stream_settings(node, outbound_mark) {
 			tls_obj.alpn = alpn;
 		stream.tlsSettings = tls_obj;
 	} else if (sec === 'reality') {
-		let pbk = trim(string(node.reality_pbk ?? ''));
+		let pbk = trim(str(node.reality_pbk ?? ''));
 		if (pbk === '')
 			return { err: 'REALITY 节点缺少必填字段 publicKey (reality_pbk)' };
 
@@ -137,7 +142,7 @@ function build_stream_settings(node, outbound_mark) {
 
 function build_proxy_outbound(node, outbound_mark) {
 	let proto = lc(node.protocol ?? '');
-	let addr = trim(string(node.address ?? ''));
+	let addr = trim(str(node.address ?? ''));
 	let port = to_int(node.port, 0);
 
 	if (addr === '')
@@ -156,7 +161,7 @@ function build_proxy_outbound(node, outbound_mark) {
 	};
 
 	if (proto === 'vmess') {
-		let uuid = trim(string(node.uuid ?? ''));
+		let uuid = trim(str(node.uuid ?? ''));
 		if (uuid === '')
 			return { err: 'VMess 节点缺少必填字段 UUID' };
 
@@ -176,7 +181,7 @@ function build_proxy_outbound(node, outbound_mark) {
 			]
 		};
 	} else if (proto === 'vless') {
-		let uuid = trim(string(node.uuid ?? ''));
+		let uuid = trim(str(node.uuid ?? ''));
 		if (uuid === '')
 			return { err: 'VLESS 节点缺少必填字段 UUID' };
 
@@ -197,7 +202,7 @@ function build_proxy_outbound(node, outbound_mark) {
 			]
 		};
 	} else if (proto === 'trojan') {
-		let pwd = string(node.password ?? '');
+		let pwd = str(node.password ?? '');
 		if (pwd === '')
 			return { err: 'Trojan 节点缺少必填字段 password' };
 
@@ -211,8 +216,8 @@ function build_proxy_outbound(node, outbound_mark) {
 			]
 		};
 	} else if (proto === 'shadowsocks') {
-		let pwd = string(node.password ?? '');
-		let method = trim(string(node.ss_method ?? ''));
+		let pwd = str(node.password ?? '');
+		let method = trim(str(node.ss_method ?? ''));
 		if (pwd === '' || method === '')
 			return { err: 'Shadowsocks 节点缺少必填字段 method 或 password' };
 
@@ -276,8 +281,8 @@ function build_routing(rules_cfg) {
 
 function build_dns(global_cfg, rules_cfg) {
 	let mode = lc(rules_cfg.mode ?? 'bypass_cn');
-	let dns_foreign = trim(string(global_cfg.dns_foreign ?? '1.1.1.1'));
-	let dns_domestic = trim(string(global_cfg.dns_domestic ?? '223.5.5.5'));
+	let dns_foreign = trim(str(global_cfg.dns_foreign ?? '1.1.1.1'));
+	let dns_domestic = trim(str(global_cfg.dns_domestic ?? '223.5.5.5'));
 
 	if (mode === 'global') {
 		return { servers: [ dns_foreign ] };
@@ -300,7 +305,7 @@ function main() {
 	let g = cursor.get_all('manaray', 'global') ?? {};
 	let rules_cfg = cursor.get_all('manaray', 'rules') ?? {};
 
-	let current_node_id = trim(string(g.current_node ?? ''));
+	let current_node_id = trim(str(g.current_node ?? ''));
 	if (current_node_id === '') {
 		write_err('未选择当前节点 (current_node 为空)');
 		return 1;
@@ -312,8 +317,8 @@ function main() {
 		return 1;
 	}
 
-	let xray_bin = trim(string(g.xray_bin ?? '/usr/bin/xray'));
-	let asset_dir = trim(string(g.asset_dir ?? '/usr/share/xray'));
+	let xray_bin = trim(str(g.xray_bin ?? '/usr/bin/xray'));
+	let asset_dir = trim(str(g.asset_dir ?? '/usr/share/xray'));
 	let socks_port = to_int(g.socks_port, 10808);
 	let tproxy_port = to_int(g.tproxy_port, 10809);
 	let outbound_mark = to_int(g.outbound_mark, 255);
@@ -433,3 +438,5 @@ function main() {
 }
 
 exit(main());
+
+

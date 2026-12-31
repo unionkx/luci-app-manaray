@@ -39,6 +39,17 @@ const ALLOWED_GEO_SOURCES = {
 	'domain-list-community': true
 };
 
+function str(v) {
+	if (v == null)
+		return '';
+	return '' + v;
+}
+
+function num(v, fallback) {
+	let n = +v;
+	return (n != n) ? (fallback ?? 0) : n;
+}
+
 function is_valid_id(id) {
 	if (type(id) !== 'string')
 		return false;
@@ -60,7 +71,7 @@ function clamp_lines(lines) {
 }
 
 function shell_quote(s) {
-	return "'" + replace(string(s), /'/g, "'\\''") + "'";
+	return "'" + replace(str(s), /'/g, "'\\''") + "'";
 }
 
 function read_file_safe(path) {
@@ -122,7 +133,7 @@ function get_xray_version(xray_bin) {
 }
 
 function resolve_asset_dir(global_cfg) {
-	let dir = trim(string(global_cfg.asset_dir ?? DEFAULT_ASSET_DIR));
+	let dir = trim(str(global_cfg.asset_dir ?? DEFAULT_ASSET_DIR));
 	if (dir === '')
 		dir = DEFAULT_ASSET_DIR;
 	if (fs.stat(`${dir}/geoip.dat`) || fs.stat(`${dir}/geosite.dat`))
@@ -154,7 +165,7 @@ function count_uci_sections(cursor, section_type) {
 function normalize_sub_result(sub_id, raw_code, raw_output, cursor) {
 	let sub_cfg = (sub_id && is_valid_id(sub_id)) ? cursor.get_all(NAME, sub_id) : null;
 	let node_count = sub_cfg ? int(sub_cfg.node_count ?? 0) : 0;
-	let updated = sub_cfg ? string(sub_cfg.last_update ?? '') : '';
+	let updated = sub_cfg ? str(sub_cfg.last_update ?? '') : '';
 	let ok = (raw_code === 0);
 	let msg = ok ? '订阅更新完成' : (raw_output !== '' ? raw_output : '订阅更新失败');
 	msg = replace(msg, /https?:\/\/[^\s'"]+/g, '[REDACTED_URL]');
@@ -176,7 +187,7 @@ function safe_commit(cursor) {
 }
 
 function trigger_reload_best_effort() {
-	let enabled = trim(string((uci.cursor().get(NAME, 'global', 'enabled')) ?? '0'));
+	let enabled = trim(str((uci.cursor().get(NAME, 'global', 'enabled')) ?? '0'));
 	if (enabled === '1') {
 		system(shell_quote(INIT_SCRIPT) + ' reload >/dev/null 2>&1');
 	}
@@ -188,26 +199,26 @@ const methods = {
 			let cursor = uci.cursor();
 			let g = cursor.get_all(NAME, 'global') ?? {};
 			let rules = cursor.get_all(NAME, 'rules') ?? {};
-			let xray_bin = trim(string(g.xray_bin ?? DEFAULT_XRAY_BIN));
+			let xray_bin = trim(str(g.xray_bin ?? DEFAULT_XRAY_BIN));
 			if (xray_bin === '')
 				xray_bin = DEFAULT_XRAY_BIN;
 
 			let asset_dir = resolve_asset_dir(g);
 			let pid = find_xray_pid(xray_bin);
 			let running = (pid > 0);
-			let current_node_id = trim(string(g.current_node ?? ''));
+			let current_node_id = trim(str(g.current_node ?? ''));
 			let current_node_label = '';
 
 			if (current_node_id !== '' && is_valid_id(current_node_id)) {
 				let n = cursor.get_all(NAME, current_node_id);
 				if (n && n['.type'] === 'node') {
-					let proto = uc(string(n.protocol ?? ''));
-					let remark = trim(string(n.remark ?? n.name ?? ''));
+					let proto = uc(str(n.protocol ?? ''));
+					let remark = trim(str(n.remark ?? n.name ?? ''));
 					current_node_label = remark !== '' ? `[${proto}] ${remark}` : `[${proto}] ${current_node_id}`;
 				}
 			}
 
-			let proxy_mode = lc(string(g.proxy_mode ?? 'tproxy'));
+			let proxy_mode = lc(str(g.proxy_mode ?? 'tproxy'));
 			let tproxy_state = trim(read_file_safe(TPROXY_STATE_FILE));
 			let geoip = geo_file_info(`${asset_dir}/geoip.dat`);
 			let geosite = geo_file_info(`${asset_dir}/geosite.dat`);
@@ -216,13 +227,13 @@ const methods = {
 			return {
 				running: running,
 				pid: pid,
-				enabled: (string(g.enabled ?? '0') === '1'),
+				enabled: (str(g.enabled ?? '0') === '1'),
 				xray_bin: xray_bin,
 				xray_installed: !!fs.stat(xray_bin),
 				xray_version: get_xray_version(xray_bin),
 				asset_dir: asset_dir,
 				proxy_mode: proxy_mode,
-				ipv6_proxy: (string(g.ipv6_proxy ?? '0') === '1'),
+				ipv6_proxy: (str(g.ipv6_proxy ?? '0') === '1'),
 				tproxy_active: (tproxy_state !== '' && tproxy_state !== 'stopped'),
 				tproxy_mode: tproxy_state || 'stopped',
 				socks_port: int(g.socks_port ?? 10808),
@@ -231,10 +242,10 @@ const methods = {
 				current_node_label: current_node_label,
 				node_count: count_uci_sections(cursor, 'node'),
 				sub_count: count_uci_sections(cursor, 'subscribe'),
-				rule_mode: string(rules.mode ?? 'bypass_cn'),
-				geo_source: string(rules.geo_source ?? 'xray-rules-dat'),
-				geo_auto_update: (string(rules.geo_auto_update ?? '0') === '1'),
-				geo_auto_interval: string(rules.geo_auto_interval ?? 'weekly'),
+				rule_mode: str(rules.mode ?? 'bypass_cn'),
+				geo_source: str(rules.geo_source ?? 'xray-rules-dat'),
+				geo_auto_update: (str(rules.geo_auto_update ?? '0') === '1'),
+				geo_auto_interval: str(rules.geo_auto_interval ?? 'weekly'),
 				geoip: geoip,
 				geosite: geosite,
 				config_ready: !!fs.stat(CONFIG_JSON),
@@ -286,7 +297,7 @@ const methods = {
 
 			let parts = split(res.output, /\s+/);
 			let http_code = int(parts[0] ?? 0);
-			let sec = number(parts[1] ?? 0);
+			let sec = num(parts[1] ?? 0, 0);
 			let latency_ms = (sec > 0) ? int(sec * 1000) : 0;
 
 			return {
@@ -301,7 +312,7 @@ const methods = {
 	tail_log: {
 		args: { file: 'string', lines: 'number' },
 		call: function(req) {
-			let key = ALLOWED_LOG_FILES[lc(string(req?.args?.file ?? 'manaray'))];
+			let key = ALLOWED_LOG_FILES[lc(str(req?.args?.file ?? 'manaray'))];
 			if (!key)
 				return { ok: false, error: '不支持的日志类型' };
 
@@ -355,7 +366,7 @@ const methods = {
 	service_action: {
 		args: { action: 'string' },
 		call: function(req) {
-			let action = lc(trim(string(req?.args?.action ?? '')));
+			let action = lc(trim(str(req?.args?.action ?? '')));
 			if (!ALLOWED_ACTIONS[action])
 				return { ok: false, error: '非法的操作参数' };
 
@@ -384,7 +395,7 @@ const methods = {
 	set_current_node: {
 		args: { node_id: 'string' },
 		call: function(req) {
-			let node_id = trim(string(req?.args?.node_id ?? ''));
+			let node_id = trim(str(req?.args?.node_id ?? ''));
 			if (node_id !== '' && !is_valid_id(node_id))
 				return { ok: false, error: '无效的节点 ID' };
 
@@ -412,7 +423,7 @@ const methods = {
 	update_subscribe: {
 		args: { sub_id: 'string' },
 		call: function(req) {
-			let sub_id = trim(string(req?.args?.sub_id ?? ''));
+			let sub_id = trim(str(req?.args?.sub_id ?? ''));
 			let cursor = uci.cursor();
 
 			if (sub_id !== '') {
@@ -444,7 +455,7 @@ const methods = {
 	clear_sub_nodes: {
 		args: { sub_id: 'string' },
 		call: function(req) {
-			let sub_id = trim(string(req?.args?.sub_id ?? ''));
+			let sub_id = trim(str(req?.args?.sub_id ?? ''));
 			if (!is_valid_id(sub_id))
 				return { ok: false, error: '无效的订阅 ID（不允许为空或非法字符）' };
 
@@ -486,7 +497,7 @@ const methods = {
 			let g = cursor.get_all(NAME, 'global') ?? {};
 			let rules = cursor.get_all(NAME, 'rules') ?? {};
 			let asset_dir = resolve_asset_dir(g);
-			let source = lc(string(rules.geo_source ?? 'xray-rules-dat'));
+			let source = lc(str(rules.geo_source ?? 'xray-rules-dat'));
 			if (!ALLOWED_GEO_SOURCES[source])
 				source = 'xray-rules-dat';
 
@@ -504,7 +515,7 @@ const methods = {
 	update_geoip: {
 		call: function() {
 			let cursor = uci.cursor();
-			let source = lc(string(cursor.get(NAME, 'rules', 'geo_source') ?? 'xray-rules-dat'));
+			let source = lc(str(cursor.get(NAME, 'rules', 'geo_source') ?? 'xray-rules-dat'));
 			if (source === 'domain-list-community') {
 				return {
 					ok: false,
@@ -529,7 +540,7 @@ const methods = {
 	update_geosite: {
 		call: function() {
 			let cursor = uci.cursor();
-			let source = lc(string(cursor.get(NAME, 'rules', 'geo_source') ?? 'xray-rules-dat'));
+			let source = lc(str(cursor.get(NAME, 'rules', 'geo_source') ?? 'xray-rules-dat'));
 			if (!ALLOWED_GEO_SOURCES[source])
 				source = 'xray-rules-dat';
 
@@ -548,3 +559,4 @@ const methods = {
 methods.update_sub = methods.update_subscribe;
 
 return { 'luci.manaray': methods };
+
