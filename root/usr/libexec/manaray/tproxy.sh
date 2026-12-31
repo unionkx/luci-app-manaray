@@ -34,6 +34,10 @@ validate_cfg() {
 		echo "nft not found" >&2
 		return 1
 	}
+	command -v ip >/dev/null 2>&1 || {
+		echo "ip not found" >&2
+		return 1
+	}
 	return 0
 }
 
@@ -145,11 +149,22 @@ load_cfg
 
 case "$1" in
 	start|restart)
-		if [ "$PROXY_MODE" = "redirect" ]; then
-			setup_redirect
-		else
-			setup_tproxy
-		fi
+		case "$PROXY_MODE" in
+			redirect)
+				setup_redirect
+				;;
+			tproxy)
+				setup_tproxy
+				;;
+			none|"")
+				cleanup_rules
+				;;
+			*)
+				echo "Unsupported proxy_mode: $PROXY_MODE" >&2
+				cleanup_rules
+				exit 1
+				;;
+		esac
 		;;
 	stop)
 		cleanup_rules

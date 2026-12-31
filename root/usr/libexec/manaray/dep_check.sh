@@ -59,11 +59,7 @@ if [ "$PROXY_MODE" = "tproxy" ]; then
 		if [ -d "/sys/module/${mod}" ] || grep -q "^${mod} " /proc/modules 2>/dev/null; then
 			say_ok "内核模块已加载: $mod"
 		else
-			case "$mod" in
-				nft_tproxy) say_warn "内核模块未加载: $mod（TPROXY 可能需要 kmod-nft-tproxy）" ;;
-				nft_socket) say_warn "内核模块未加载: $mod（TPROXY 可能需要 kmod-nft-socket）" ;;
-				*) say_warn "内核模块未加载: $mod" ;;
-			esac
+			say_warn "内核模块未加载: $mod（TPROXY 可能需要 kmod-${mod/nft_/nft-}）"
 		fi
 	done
 fi

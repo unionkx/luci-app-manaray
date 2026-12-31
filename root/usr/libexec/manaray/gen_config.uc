@@ -326,6 +326,10 @@ function main() {
 		write_err('SOCKS5 或透明代理端口配置无效');
 		return 1;
 	}
+	if (socks_port == tproxy_port) {
+		write_err('SOCKS5 端口与透明代理端口不能相同');
+		return 1;
+	}
 
 	let proxy_res = build_proxy_outbound(node, outbound_mark);
 	if (proxy_res.err) {

@@ -27,13 +27,6 @@ var callServiceAction = rpc.declare({
 
 var pollBusy = false;
 
-var callSetCurrentNode = rpc.declare({
-	object: 'luci.manaray',
-	method: 'set_current_node',
-	params: [ 'node_id' ],
-	expect: {}
-});
-
 function formatBytes(bytes) {
 	var n = Number(bytes || 0);
 	if (!n || n <= 0)
@@ -109,33 +102,20 @@ return view.extend({
 		var toggleBtn = E('button', {
 			'class': 'btn cbi-button',
 			'click': ui.createHandlerFn(this, function() {
-				var enabled = !!(st && st.enabled);
-				var action = (enabled || running) ? 'stop' : 'start';
+				var action = running ? 'stop' : 'start';
 				toggleBtn.disabled = true;
-				var prep = Promise.resolve();
-				if (action === 'start' && !enabled) {
-					uci.set('manaray', 'global', 'enabled', '1');
-					prep = uci.save();
-				} else if (action === 'stop' && enabled) {
-					uci.set('manaray', 'global', 'enabled', '0');
-					prep = uci.save();
-				}
-				return prep.then(function() {
-					return callServiceAction(action);
-				}).then(function(res) {
+				return callServiceAction(action).then(function(res) {
 					if (res && res.ok) {
-						ui.addNotification(null, E('p', {}, (action === 'start') ? _('已启动服务') : _('已停止服务')), 'info');
+						ui.addNotification(null, E('p', {}, running ? _('已停止服务') : _('已启动服务')), 'info');
 					} else {
 						ui.addNotification(null, E('p', {}, _('操作失败：') + ((res && res.message) || '')), 'danger');
 					}
 					return self.refreshStatus();
-				}).catch(function(err) {
-					ui.addNotification(null, E('p', {}, _('操作失败：') + ((err && err.message) || String(err))), 'danger');
 				}).finally(function() {
 					toggleBtn.disabled = false;
 				});
 			})
-		}, ((st && st.enabled) || running) ? _('停止服务') : _('启动服务'));
+		}, running ? _('停止服务') : _('启动服务'));
 
 		var rows = [
 			E('tr', { 'class': 'tr' }, [
@@ -225,14 +205,16 @@ return view.extend({
 		var s = m.section(form.NamedSection, 'global', 'global', _('基本设置'));
 		s.anonymous = true;
 		s.addremove = false;
+		s.tab('basic', _('基本设置'));
+		s.tab('advanced', _('高级设置'));
 
 		var o;
 
-		o = s.option(form.Flag, 'enabled', _('启用服务'));
+		o = s.taboption('basic', form.Flag, 'enabled', _('启用服务'));
 		o.rmempty = false;
 		o.default = '0';
 
-		o = s.option(form.ListValue, 'current_node', _('当前节点'));
+		o = s.taboption('basic', form.ListValue, 'current_node', _('当前节点'));
 		o.value('', _('-- 未选择 --'));
 		uci.sections('manaray', 'node', function(sec) {
 			var proto = String(sec.protocol || '').toUpperCase();
@@ -243,55 +225,75 @@ return view.extend({
 			uci.set('manaray', section_id, 'current_node', value || '');
 		};
 
-		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'),
-			_('开启服务后随服务一并生效；tproxy 支持 TCP/UDP（可选 IPv6），redirect 仅支持 TCP。'));
+		o = s.taboption('basic', form.ListValue, 'proxy_mode', _('代理接管方式'),
+			_('开启服务后随服务一并生效；none 仅保留 SOCKS5，不接管透明代理；tproxy 支持 TCP/UDP（可选 IPv6）；redirect 仅支持 TCP。'));
+		o.value('none', _('关闭透明代理（仅 SOCKS5）'));
 		o.value('tproxy', _('TPROXY（TCP/UDP 透明代理）'));
 		o.value('redirect', _('REDIRECT（TCP 重定向）'));
 		o.default = 'tproxy';
 		o.rmempty = false;
 
-		o = s.option(form.Flag, 'ipv6_proxy', _('启用 IPv6 透明代理'));
+		o = s.taboption('basic', form.Flag, 'ipv6_proxy', _('启用 IPv6 透明代理'));
 		o.default = '0';
 		o.rmempty = false;
 		o.depends('proxy_mode', 'tproxy');
 
-		o = s.option(form.Value, 'lan_ifname', _('LAN 接口名称'));
+		o = s.taboption('basic', form.Value, 'lan_ifname', _('LAN 接口名称'));
 		o.default = 'br-lan';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'socks_port', _('本地 SOCKS5 端口'));
+		o = s.taboption('basic', form.Value, 'socks_port', _('本地 SOCKS5 端口'));
 		o.datatype = 'port';
 		o.default = '10808';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'tproxy_port', _('透明代理监听端口'));
+		o = s.taboption('basic', form.Value, 'tproxy_port', _('透明代理监听端口'));
 		o.datatype = 'port';
 		o.default = '10809';
 		o.rmempty = false;
+		o.validate = function(section_id, value) {
+			var socks = this.section.formvalue(section_id, 'socks_port');
+			if (String(value) === String(socks))
+				return _('透明代理监听端口不能与 SOCKS5 端口相同');
+			return true;
+		};
 
-		o = s.option(form.Value, 'dns_domestic', _('国内 DNS'));
+		o = s.taboption('basic', form.Value, 'dns_domestic', _('国内 DNS'));
 		o.default = '223.5.5.5';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'dns_foreign', _('国外 DNS'));
+		o = s.taboption('basic', form.Value, 'dns_foreign', _('国外 DNS'));
 		o.default = '1.1.1.1';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'xray_bin', _('Xray 二进制路径'));
+		o = s.taboption('advanced', form.Value, 'xray_bin', _('Xray 二进制路径'));
 		o.default = '/usr/bin/xray';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'asset_dir', _('Geo 数据目录'));
+		o = s.taboption('advanced', form.Value, 'asset_dir', _('Geo 数据目录'));
 		o.default = '/usr/share/xray';
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'loglevel', _('日志级别'));
+		o = s.taboption('advanced', form.ListValue, 'loglevel', _('日志级别'));
 		o.value('debug', 'debug');
 		o.value('info', 'info');
 		o.value('warning', 'warning');
 		o.value('error', 'error');
 		o.value('none', 'none');
 		o.default = 'warning';
+		o.rmempty = false;
+
+		o = s.taboption('advanced', form.Value, 'tproxy_mark', _('TPROXY 路由标记'));
+		o.default = '0x1';
+		o.rmempty = false;
+
+		o = s.taboption('advanced', form.Value, 'outbound_mark', _('出站连接标记'));
+		o.default = '255';
+		o.rmempty = false;
+
+		o = s.taboption('advanced', form.Value, 'route_table', _('策略路由表号'));
+		o.datatype = 'uinteger';
+		o.default = '100';
 		o.rmempty = false;
 
 		var r = m.section(form.NamedSection, 'rules', 'rules', _('分流模式'));

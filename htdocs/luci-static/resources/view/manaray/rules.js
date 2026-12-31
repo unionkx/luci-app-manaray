@@ -64,22 +64,10 @@ return view.extend({
 		o.rmempty = false;
 
 		function addRuleListOption(name, label, placeholder) {
-			var opt = s.taboption('routing', form.TextValue, name, label);
-			opt.rows = 4;
+			var opt = s.taboption('routing', form.DynamicList, name, label);
+			opt.datatype = 'string';
 			opt.placeholder = placeholder;
-			opt.cfgvalue = function(section_id) {
-				var list = uci.get('manaray', section_id, name);
-				if (Array.isArray(list))
-					return list.join('\n');
-				return String(list || '');
-			};
-			opt.write = function(section_id, value) {
-				var items = splitLines(value);
-				if (items.length > 0)
-					uci.set('manaray', section_id, name, items);
-				else
-					uci.unset('manaray', section_id, name);
-			};
+			opt.rmempty = true;
 		}
 
 		addRuleListOption('direct_domain', _('直连域名'), 'geosite:private');
@@ -187,7 +175,7 @@ return view.extend({
 			document.head.appendChild(cssLink);
 		}
 			return Promise.resolve(mapEl); }).then(function(mapEl) {
-			return E('div', { 'class': 'manaray-rules-wrap' }, [
+			return E('div', { 'class': 'manaray-rules-wrap manaray-view' }, [
 				mapEl,
 				geoCard
 			]);

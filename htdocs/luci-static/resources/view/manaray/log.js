@@ -118,7 +118,6 @@ return view.extend({
 				loadLog(currentKey);
 			}
 		}, [
-			E('option', { 'value': '50' }, '50 ' + _('行')),
 			E('option', { 'value': '100' }, '100 ' + _('行')),
 			E('option', { 'value': '200', 'selected': 'selected' }, '200 ' + _('行')),
 			E('option', { 'value': '500' }, '500 ' + _('行'))
@@ -178,6 +177,19 @@ return view.extend({
 						});
 					}
 				}, _('重启服务')),
+				E('button', {
+					'class': 'btn cbi-button cbi-button-negative',
+					'click': function() {
+						if (!window.confirm(_('确认执行紧急清理？将停止服务并清理运行态文件/透明代理规则。')))
+							return;
+						callServiceAction('cleanup').then(function(res) {
+							ui.addNotification(null, E('p', {},
+								(res && res.ok) ? (res.message || _('已清理')) : (_('清理失败：') + ((res && res.message) || ''))),
+								(res && res.ok) ? 'info' : 'danger');
+							return loadLog(currentKey);
+						});
+					}
+				}, _('紧急清理')),
 				linesSelect
 			])
 		]);
@@ -198,7 +210,7 @@ return view.extend({
 			document.head.appendChild(cssLink);
 		}
 
-		return E('div', { 'class': 'manaray-log-wrap' }, [
+		return E('div', { 'class': 'manaray-log-wrap manaray-view' }, [
 			diagSection,
 			logSection
 		]);

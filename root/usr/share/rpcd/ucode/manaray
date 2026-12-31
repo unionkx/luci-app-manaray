@@ -22,7 +22,8 @@ const ALLOWED_ACTIONS = {
 	restart: true,
 	reload: true,
 	enable: true,
-	disable: true
+	disable: true,
+	cleanup: true
 };
 
 const ALLOWED_LOG_FILES = {
@@ -81,11 +82,9 @@ function tail_text(text, max_lines) {
 	return join('\n', sliced);
 }
 
-let _rpc_seq = 0;
 function exec_capture(cmd) {
+	let tmp_out = `${RUNTIME_DIR}/rpc_cmd.out`;
 	fs.mkdir(RUNTIME_DIR, 0o755);
-	_rpc_seq = (_rpc_seq + 1) % 100000;
-	let tmp_out = sprintf('%s/rpc_%d_%d.out', RUNTIME_DIR, time(), _rpc_seq);
 	let full = sprintf('%s >%s 2>&1', cmd, shell_quote(tmp_out));
 	let code = system(full);
 	let output = read_file_safe(tmp_out);
@@ -285,15 +284,8 @@ const methods = {
 
 			let parts = split(res.output, /\s+/);
 			let http_code = int(parts[0] ?? 0);
-			let latency_ms = 0;
-			let sec_str = trim(string(parts[1] ?? '0'));
-			let mm = match(sec_str, /^([0-9]+)\.([0-9]+)$/);
-			if (mm)
-				latency_ms = int(mm[1]) * 1000 + int(substr(mm[2] + '000', 0, 3));
-			else
-				latency_ms = int(sec_str) * 1000;
-			if (latency_ms < 0)
-				latency_ms = 0;
+			let sec = number(parts[1] ?? 0);
+			let latency_ms = (sec > 0) ? int(sec * 1000) : 0;
 
 			return {
 				ok: (http_code >= 200 && http_code < 400),
@@ -364,13 +356,16 @@ const methods = {
 			if (!ALLOWED_ACTIONS[action])
 				return { ok: false, error: '非法的操作参数' };
 
-			let cursor = uci.cursor();
-			if (action == 'start' || action == 'restart' || action == 'reload') {
-				cursor.set(NAME, 'global', 'enabled', '1');
-				cursor.commit(NAME);
-			} else if (action == 'stop') {
-				cursor.set(NAME, 'global', 'enabled', '0');
-				cursor.commit(NAME);
+			if (action === 'cleanup') {
+				exec_capture(`${shell_quote(INIT_SCRIPT)} stop`);
+				exec_capture('/usr/libexec/manaray/tproxy.sh stop');
+				exec_capture(`rm -f ${shell_quote(RUNTIME_DIR + '/config.json')} ${shell_quote(RUNTIME_DIR + '/config.json.tmp')} ${shell_quote(RUNTIME_DIR + '/config.json.bak')} ${shell_quote(RUNTIME_DIR + '/gen.err')} ${shell_quote(RUNTIME_DIR + '/test.log')} ${shell_quote(RUNTIME_DIR + '/rpc_cmd.out')}`);
+				return {
+					ok: true,
+					action: action,
+					code: 0,
+					message: '已执行紧急清理（停止服务并清理运行态文件/透明代理规则）'
+				};
 			}
 
 			let res = exec_capture(`${shell_quote(INIT_SCRIPT)} ${action}`);
@@ -398,7 +393,9 @@ const methods = {
 			}
 
 			cursor.set(NAME, 'global', 'current_node', node_id);
-			safe_commit(cursor);
+			let committed = safe_commit(cursor);
+			if (!committed)
+				return { ok: false, error: 'UCI 提交失败，节点未切换' };
 
 			trigger_reload_best_effort();
 			return {
@@ -471,7 +468,9 @@ const methods = {
 			}
 
 			cursor.set(NAME, sub_id, 'node_count', '0');
-			safe_commit(cursor);
+			let committed = safe_commit(cursor);
+			if (!committed)
+				return { ok: false, error: 'UCI 提交失败，节点清理结果未保存' };
 
 			trigger_reload_best_effort();
 			return {
@@ -548,4 +547,4 @@ const methods = {
 	}
 };
 
-return { 'luci.manaray': methods };
+export default { 'luci.manaray': methods };

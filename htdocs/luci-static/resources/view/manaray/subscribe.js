@@ -74,6 +74,13 @@ return view.extend({
 			return true;
 		};
 
+		o = s.option(form.DummyValue, '_url_masked', _('订阅地址'));
+		o.modalonly = false;
+		o.cfgvalue = function(section_id) {
+			var u = String(uci.get('manaray', section_id, 'url') || '');
+			return u.replace(/([?&](?:token|key|auth|pass|passwd|password)=)[^&]*/ig, '$1***');
+		};
+
 		o = s.option(form.DummyValue, 'node_count', _('节点数'));
 		o.modalonly = false;
 		o.cfgvalue = function(section_id) {
@@ -88,7 +95,7 @@ return view.extend({
 
 		var origRenderRowActions = s.renderRowActions;
 		s.renderRowActions = function(section_id) {
-			var td = origRenderRowActions ? origRenderRowActions.apply(this, arguments) : E('td', { 'class': 'td cbi-section-actions' });
+			var td = origRenderRowActions.apply(this, arguments);
 			var container = td.querySelector('div') || td;
 
 			var updateBtn = E('button', {

@@ -225,7 +225,7 @@ function parse_vless_or_trojan(line, proto) {
 	let prefix = proto + '://';
 	let rest = substr(line, length(prefix));
 	let p = split_uri(rest);
-	let at = rindex(p.body, '@');
+	let at = index(p.body, '@');
 	if (at <= 0)
 		return null;
 
