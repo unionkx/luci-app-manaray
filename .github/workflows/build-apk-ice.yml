@@ -59,6 +59,10 @@ jobs:
           cd "${GITHUB_WORKSPACE}/sdk"
           ./scripts/feeds update luci
           ./scripts/feeds install -p luci luci-base
+          # lucihttp 在 SDK 交叉编译时会尝试构建 lua 绑定并缺少 lua.h；本包不需要 lua 绑定
+          if [ -f feeds/luci/contrib/package/lucihttp/Makefile ]; then
+            sed -i 's/-DBUILD_LUA=ON/-DBUILD_LUA=OFF/g' feeds/luci/contrib/package/lucihttp/Makefile
+          fi
           mkdir -p package/${PKG_NAME}
           rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/pkg-src/" "package/${PKG_NAME}/"
           chmod 755 "package/${PKG_NAME}/root/etc/init.d/manaray" \
@@ -78,10 +82,21 @@ jobs:
             echo "CONFIG_TARGET_x86_64=y"
             echo "CONFIG_TARGET_x86_64_DEVICE_generic=y"
             echo "CONFIG_PACKAGE_${PKG_NAME}=m"
-            echo "# CONFIG_PACKAGE_lucihttp-lua is not set"
+            echo "# CONFIG_PACKAGE_liblucihttp-lua is not set"
+            echo "# CONFIG_PACKAGE_luci-lib-base is not set"
             echo "# CONFIG_PACKAGE_luci-lua-runtime is not set"
+            echo "# CONFIG_PACKAGE_ucode-mod-lua is not set"
           } > .config
           make defconfig
+          for p in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_luci-lib-base CONFIG_PACKAGE_luci-lua-runtime CONFIG_PACKAGE_ucode-mod-lua; do
+            sed -i "s/^${p}=.*/# ${p} is not set/" .config
+            grep -q "^# ${p} is not set" .config || echo "# ${p} is not set" >> .config
+          done
+          make defconfig
+          for p in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_luci-lib-base CONFIG_PACKAGE_luci-lua-runtime CONFIG_PACKAGE_ucode-mod-lua; do
+            sed -i "s/^${p}=.*/# ${p} is not set/" .config
+            grep -q "^# ${p} is not set" .config || echo "# ${p} is not set" >> .config
+          done
           make package/${PKG_NAME}/compile V=s
 
       - name: Collect artifacts
