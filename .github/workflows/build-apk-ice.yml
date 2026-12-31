@@ -61,7 +61,9 @@ jobs:
           ./scripts/feeds install -p luci luci-base
           # lucihttp 在 SDK 交叉编译时会尝试构建 lua/ucode 绑定并缺少头文件；本包不需要这些绑定
           if [ -f feeds/luci/contrib/package/lucihttp/Makefile ]; then
-            sed -i 's/-DBUILD_LUA=ON/-DBUILD_LUA=OFF/g; s/-DBUILD_UCODE=ON/-DBUILD_UCODE=OFF/g' feeds/luci/contrib/package/lucihttp/Makefile
+            sed -i 's/BUILD_LUA=ON/BUILD_LUA=OFF/g; s/BUILD_UCODE=ON/BUILD_UCODE=OFF/g' feeds/luci/contrib/package/lucihttp/Makefile
+            echo "=== lucihttp Makefile lua/ucode flags ==="
+            grep -n "BUILD_LUA\|BUILD_UCODE" feeds/luci/contrib/package/lucihttp/Makefile || true
           fi
           mkdir -p package/${PKG_NAME}
           rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/pkg-src/" "package/${PKG_NAME}/"
