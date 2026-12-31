@@ -13,9 +13,9 @@ enabled="$(uci -q get ${NAME}.global.enabled)"
 [ -s "$CONFIG_FILE" ] || exit 0
 
 xray_running=0
-if pgrep -f "$XRAY_BIN" >/dev/null 2>&1; then
+if ps w 2>/dev/null | grep 'xray run -c /var/etc/manaray/config.json' | grep -v grep >/dev/null 2>&1; then
 	xray_running=1
-elif ps 2>/dev/null | grep -q "[x]ray run -c ${CONFIG_FILE}"; then
+elif [ -x "$XRAY_BIN" ] && pidof "$(basename "$XRAY_BIN")" >/dev/null 2>&1; then
 	xray_running=1
 fi
 
