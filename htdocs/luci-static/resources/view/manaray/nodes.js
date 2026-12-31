@@ -78,6 +78,7 @@ return view.extend({
 		o.rmempty = false;
 
 		o = s.taboption('basic', form.ListValue, 'security', _('安全'));
+o.modalonly = true;
 		o.value('none', _('无'));
 		o.value('tls', 'TLS');
 		o.value('reality', 'REALITY');
@@ -85,6 +86,7 @@ return view.extend({
 		o.rmempty = false;
 
 		o = s.taboption('protocol', form.Value, 'uuid', _('UUID（VMess / VLESS）'));
+o.modalonly = true;
 		o.depends('protocol', 'vmess');
 		o.depends('protocol', 'vless');
 		o.validate = function(section_id, value) {
@@ -95,11 +97,13 @@ return view.extend({
 		};
 
 		o = s.taboption('protocol', form.Value, 'alter_id', _('AlterID（VMess）'));
+o.modalonly = true;
 		o.datatype = 'uinteger';
 		o.default = '0';
 		o.depends('protocol', 'vmess');
 
 		o = s.taboption('protocol', form.ListValue, 'security_method', _('VMess 加密方式'));
+o.modalonly = true;
 		o.value('auto', 'auto');
 		o.value('aes-128-gcm', 'aes-128-gcm');
 		o.value('chacha20-poly1305', 'chacha20-poly1305');
@@ -109,14 +113,17 @@ return view.extend({
 		o.depends('protocol', 'vmess');
 
 		o = s.taboption('protocol', form.Value, 'encryption', _('VLESS Encryption'));
+o.modalonly = true;
 		o.default = 'none';
 		o.depends('protocol', 'vless');
 
 		o = s.taboption('protocol', form.Value, 'flow', _('VLESS Flow（可选）'));
+o.modalonly = true;
 		o.placeholder = 'xtls-rprx-vision';
 		o.depends('protocol', 'vless');
 
 		o = s.taboption('protocol', form.Value, 'password', _('密码（Trojan / Shadowsocks）'));
+o.modalonly = true;
 		o.password = true;
 		o.depends('protocol', 'trojan');
 		o.depends('protocol', 'shadowsocks');
@@ -128,6 +135,7 @@ return view.extend({
 		};
 
 		o = s.taboption('protocol', form.ListValue, 'ss_method', _('Shadowsocks 加密方式'));
+o.modalonly = true;
 		o.value('aes-256-gcm', 'aes-256-gcm');
 		o.value('aes-128-gcm', 'aes-128-gcm');
 		o.value('chacha20-ietf-poly1305', 'chacha20-ietf-poly1305');
@@ -138,22 +146,27 @@ return view.extend({
 		o.depends('protocol', 'shadowsocks');
 
 		o = s.taboption('transport', form.Value, 'ws_path', _('Path（WS / HTTPUpgrade）'));
+o.modalonly = true;
 		o.default = '/';
 		o.depends('network', 'ws');
 		o.depends('network', 'httpupgrade');
 
 		o = s.taboption('transport', form.Value, 'ws_host', _('Host（WS / HTTPUpgrade）'));
+o.modalonly = true;
 		o.depends('network', 'ws');
 		o.depends('network', 'httpupgrade');
 
 		o = s.taboption('transport', form.Value, 'grpc_service_name', _('gRPC Service Name'));
+o.modalonly = true;
 		o.depends('network', 'grpc');
 
 		o = s.taboption('security', form.Value, 'tls_sni', _('SNI / Server Name'));
+o.modalonly = true;
 		o.depends('security', 'tls');
 		o.depends('security', 'reality');
 
 		o = s.taboption('security', form.ListValue, 'tls_fp', _('uTLS Fingerprint'));
+o.modalonly = true;
 		o.value('', _('默认'));
 		o.value('chrome', 'chrome');
 		o.value('firefox', 'firefox');
@@ -166,14 +179,17 @@ return view.extend({
 		o.depends('security', 'reality');
 
 		o = s.taboption('security', form.Value, 'tls_alpn', _('ALPN（逗号分隔）'));
+o.modalonly = true;
 		o.placeholder = 'h2,http/1.1';
 		o.depends('security', 'tls');
 
 		o = s.taboption('security', form.Flag, 'tls_insecure', _('允许不安全 TLS（不推荐）'));
+o.modalonly = true;
 		o.default = '0';
 		o.depends('security', 'tls');
 
 		o = s.taboption('security', form.Value, 'reality_pbk', _('REALITY Public Key'));
+o.modalonly = true;
 		o.depends('security', 'reality');
 		o.validate = function(section_id, value) {
 			var sec = this.section.formvalue(section_id, 'security') || uci.get('manaray', section_id, 'security');
@@ -183,9 +199,11 @@ return view.extend({
 		};
 
 		o = s.taboption('security', form.Value, 'reality_sid', _('REALITY Short ID'));
+o.modalonly = true;
 		o.depends('security', 'reality');
 
 		o = s.taboption('security', form.Value, 'reality_spx', _('REALITY SpiderX'));
+o.modalonly = true;
 		o.default = '/';
 		o.depends('security', 'reality');
 
