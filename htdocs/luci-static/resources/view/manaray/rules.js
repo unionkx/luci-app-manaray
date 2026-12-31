@@ -43,7 +43,6 @@ return view.extend({
 	render: function(data) {
 		var geoInfo = (data && data[1]) ? data[1] : {};
 		var currentSource = uci.get('manaray', 'rules', 'geo_source') || geoInfo.source || 'v2raya-dist';
-		var supportsGeoIP = true;
 
 		var m = new form.Map('manaray', _('分流规则'),
 			_('配置路由分流模式、自定义域名/IP 列表以及 GeoIP / GeoSite 规则数据更新。'));
@@ -107,7 +106,6 @@ return view.extend({
 
 		var ipBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-apply',
-			'disabled': !supportsGeoIP,
 			'click': ui.createHandlerFn(this, function() {
 				ipBtn.disabled = true;
 				return callUpdateGeoIP().then(function(res) {
@@ -117,7 +115,7 @@ return view.extend({
 						ui.addNotification(null, E('p', {}, (res && res.message) || _('GeoIP 更新失败')), 'danger');
 					}
 				}).finally(function() {
-					ipBtn.disabled = !supportsGeoIP;
+					ipBtn.disabled = false;
 				});
 			})
 		}, _('更新 GeoIP'));
@@ -159,8 +157,7 @@ return view.extend({
 		var geoCard = E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('Geo 操作与目录状态')),
 			E('p', { 'class': 'cbi-map-descr' },
-				_('目标目录：') + assetDir +
-				(supportsGeoIP ? '' : ' · ' + _('当前源不支持 GeoIP 更新'))),
+				_('目标目录：') + assetDir),
 			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
 				ipBtn,
 				siteBtn,
@@ -169,14 +166,6 @@ return view.extend({
 		]);
 
 		return m.render().then(function(mapEl) {
-			var srcSelect = mapEl.querySelector('select[id*="geo_source"]');
-			if (srcSelect) {
-				var syncGeoIPBtn = function() {
-					ipBtn.disabled = false;
-				};
-				srcSelect.addEventListener('change', syncGeoIPBtn);
-				syncGeoIPBtn();
-			}
 			var cssLink = document.querySelector('link[data-manaray-css="1"]');
 			if (!cssLink) {
 				cssLink = E('link', {
