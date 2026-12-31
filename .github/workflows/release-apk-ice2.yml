@@ -1,33 +1,39 @@
-name: Build APK (ice2)
+name: Build APK ice2
 
 on:
-  push:
-    tags:
-      - 'ice2-v*'
   workflow_dispatch:
     inputs:
-      openwrt_version:
-        description: 'OpenWrt version (e.g. 25.12.7)'
+      publish_release:
+        description: '创建/更新 GitHub Release'
         required: false
-        default: '25.12.7'
-      sdk_target:
-        description: 'SDK target path (e.g. x86/64)'
+        type: boolean
+        default: false
+      release_tag:
+        description: '手动发布时的标签名（例如 ice2-v2612311208）'
         required: false
-        default: 'x86/64'
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OPENWRT_VERSION: '25.12.7'
+  SDK_ARCH_DIR: 'x86/64'
+  SDK_TAR_NAME: 'openwrt-sdk-25.12.7-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst'
+  PKG_NAME: luci-app-manaray
+
 jobs:
-  build:
+  build-apk:
+    name: Build APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      OPENWRT_VERSION: ${{ inputs.openwrt_version || '25.12.7' }}
-      SDK_ARCH_DIR: ${{ inputs.sdk_target || 'x86/64' }}
-      PKG_NAME: luci-app-manaray
+    timeout-minutes: 20
     steps:
-      - name: Checkout package
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           path: pkg-src
@@ -35,100 +41,85 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential curl rsync zstd python3
+          sudo apt-get install -y curl rsync zstd fakeroot
 
-      - name: Resolve SDK URL
-        id: sdk
+      - name: Download OpenWrt SDK (for apk tool)
         run: |
           set -euo pipefail
-          BASE="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
-          curl -fsSL "${BASE}/sha256sums" -o /tmp/sha256sums
-          SDK_FILE=$(awk '/openwrt-sdk-.*Linux-x86_64\.tar\.zst/{print $2; exit}' /tmp/sha256sums | sed 's/^\*//')
-          [ -n "${SDK_FILE}" ] || { echo "SDK not found for ${OPENWRT_VERSION} ${SDK_ARCH_DIR}"; cat /tmp/sha256sums; exit 1; }
-          echo "sdk_file=${SDK_FILE}" >> "$GITHUB_OUTPUT"
-          echo "sdk_url=${BASE}/${SDK_FILE}" >> "$GITHUB_OUTPUT"
-
-      - name: Download OpenWrt SDK (official)
-        run: |
-          set -euo pipefail
-          curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o "/tmp/${{ steps.sdk.outputs.sdk_file }}" "${{ steps.sdk.outputs.sdk_url }}"
-          cd /tmp
-          grep "${{ steps.sdk.outputs.sdk_file }}" sha256sums | sed 's/ \*/  /' | sha256sum -c -
+          SDK_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
+          curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o /tmp/sdk.tar.zst "${SDK_URL}"
           mkdir -p "${GITHUB_WORKSPACE}/sdk"
-          tar --use-compress-program=zstd -xf "/tmp/${{ steps.sdk.outputs.sdk_file }}" -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
+          tar --use-compress-program=zstd -xf /tmp/sdk.tar.zst -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
 
-      - name: Prepare package
+      - name: Build APK package
         run: |
           set -euo pipefail
-          cd "${GITHUB_WORKSPACE}/sdk"
-          ./scripts/feeds update luci packages
-          ./scripts/feeds install -p packages lua liblua
-          ./scripts/feeds install -p luci luci-base
-          mkdir -p "package/${PKG_NAME}"
-          rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/pkg-src/" "package/${PKG_NAME}/"
-          chmod 755 "package/${PKG_NAME}/root/etc/init.d/manaray" \
-                    "package/${PKG_NAME}/root/etc/uci-defaults/40_luci-manaray" \
-                    "package/${PKG_NAME}/root/usr/libexec/manaray/"*.sh \
-                    "package/${PKG_NAME}/root/usr/libexec/manaray/"*.uc \
-                    "package/${PKG_NAME}/root/usr/share/rpcd/ucode/luci.manaray"
-          # Pure LuCI app (noarch, no C build): drop runtime deps during SDK compile to avoid building feed deps from source.
-          sed -i 's/^LUCI_DEPENDS:=.*/LUCI_DEPENDS:=/' "package/${PKG_NAME}/Makefile" 
-      - name: Build APK (ice2)
-        run: |
-          set -euo pipefail
-          cd "${GITHUB_WORKSPACE}/sdk"
-          {
-            echo "CONFIG_TARGET_x86=y"
-            echo "CONFIG_TARGET_x86_64=y"
-            echo "CONFIG_TARGET_x86_64_DEVICE_generic=y"
-            echo "CONFIG_PACKAGE_${PKG_NAME}=m"
-          } > .config
-          make defconfig
-          make package/${PKG_NAME}/compile V=s -j1
+          SDK="${GITHUB_WORKSPACE}/sdk"
+          SRC="${GITHUB_WORKSPACE}/pkg-src"
+          PKGROOT="${GITHUB_WORKSPACE}/pkgroot"
+          DIST="${GITHUB_WORKSPACE}/dist"
+          rm -rf "$PKGROOT" "$DIST"
+          mkdir -p "$PKGROOT" "$DIST"
 
-      - name: Collect artifacts
-        id: collect
-        run: |
-          set -euo pipefail
-          mkdir -p "${GITHUB_WORKSPACE}/dist"
-          find "${GITHUB_WORKSPACE}/sdk/bin" -type f \( -name "${PKG_NAME}*.apk" -o -name "${PKG_NAME}*.ipk" \) -exec cp -fv {} "${GITHUB_WORKSPACE}/dist/" \;
-          ls -la "${GITHUB_WORKSPACE}/dist/"
-          PKG_FILE="$(ls -1 "${GITHUB_WORKSPACE}/dist/"${PKG_NAME}* 2>/dev/null | head -n 1 || true)"
-          [ -n "${PKG_FILE}" ] || { echo "未找到编译产物"; exit 1; }
-          # append ice2 to artifact filename (APK internal version stays numeric)
-          case "${PKG_FILE}" in
-            *.apk) NEW_FILE="${PKG_FILE%.apk}-ice2.apk" ;;
-            *.ipk) NEW_FILE="${PKG_FILE%.ipk}-ice2.ipk" ;;
-            *) NEW_FILE="${PKG_FILE}-ice2" ;;
+          # copy package files (root/ maps to /)
+          rsync -a "${SRC}/root/" "${PKGROOT}/"
+          mkdir -p "${PKGROOT}/www"
+          rsync -a "${SRC}/htdocs/" "${PKGROOT}/www/"
+
+          # permissions
+          chmod 755 "${PKGROOT}/etc/init.d/manaray" \
+                    "${PKGROOT}/etc/uci-defaults/40_luci-manaray" \
+                    "${PKGROOT}/usr/libexec/manaray/"*.sh \
+                    "${PKGROOT}/usr/libexec/manaray/"*.uc
+          if [ -f "${PKGROOT}/etc/hotplug.d/firewall/99-manaray" ]; then
+            chmod 755 "${PKGROOT}/etc/hotplug.d/firewall/99-manaray"
+          fi
+
+          VER=$(sed -n 's/^PKG_VERSION:=//p' "${SRC}/Makefile" | head -n1)
+          REL=$(sed -n 's/^PKG_RELEASE:=//p' "${SRC}/Makefile" | head -n1)
+          [ -n "$VER" ] || { echo "PKG_VERSION missing"; exit 1; }
+          [ -n "$REL" ] || REL=1
+          # APK version must start with a digit. Keep source VER (may end with ice2) for filename,
+          # but strip non-numeric suffix for APK internal version.
+          APK_VER="$VER"
+          case "$APK_VER" in
+            ice2*) APK_VER="${APK_VER#ice2}" ;;
+            ice*) APK_VER="${APK_VER#ice}" ;;
           esac
-          mv -f "${PKG_FILE}" "${NEW_FILE}"
-          PKG_FILE="${NEW_FILE}"
-          (cd "${GITHUB_WORKSPACE}/dist" && sha256sum * > sha256sums.txt)
-          echo "pkg_file=$(basename "${PKG_FILE}")" >> "$GITHUB_OUTPUT"
+          case "$APK_VER" in
+            *ice2) APK_VER="${APK_VER%ice2}" ;;
+          esac
+          case "$APK_VER" in
+            [0-9]*) ;;
+            *) APK_VER="0.${APK_VER}" ;;
+          esac
+
+          APK=""
+          for c in "${SDK}/staging_dir/host/bin/apk" "${SDK}/staging_dir/hostpkg/bin/apk" "$(command -v apk || true)"; do
+            if [ -n "$c" ] && [ -x "$c" ]; then APK="$c"; break; fi
+          done
+          [ -n "$APK" ] || { echo "apk tool not found in SDK"; find "${SDK}/staging_dir" -name 'apk*' -type f | head -20; exit 1; }
+          echo "Using apk tool: $APK"
+
+          # build .apk (OpenWrt 25.12 / Alpine APK format)
+          fakeroot "$APK" mkpkg \
+            --info "name:${PKG_NAME}" \
+            --info "version:${APK_VER}-r${REL}" \
+            --info "description:ManaRay Xray client for LuCI (OpenWrt 25.12) ${VER}" \
+            --info "arch:noarch" \
+            --info "license:AGPL-3.0-only" \
+            --info "origin:feeds/luci/${PKG_NAME}" \
+            --info "url:https://github.com/unionkx/manaray" \
+            --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci" \
+            --files "$PKGROOT" \
+            --output "${DIST}/${PKG_NAME}_${VER}-r${REL}_all.apk"
+
+          ls -la "${DIST}/"
+          (cd "${DIST}" && sha256sum * > sha256sums.txt)
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.PKG_NAME }}-${{ env.OPENWRT_VERSION }}-x86_64
+          name: luci-app-manaray-apk-ice2
           path: dist/*
           if-no-files-found: error
-
-  release:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/ice2-v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-
-      - uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          files: |
-            dist/*.apk
-            dist/*.ipk
-            dist/sha256sums.txt
