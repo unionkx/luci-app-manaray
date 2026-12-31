@@ -1,4 +1,4 @@
-name: Build and Release APK (x86_64)
+name: Build APK
 
 on:
   push:
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: '是否创建/更新 GitHub Release'
+        description: '创建/更新 GitHub Release'
         required: false
         type: boolean
         default: false
@@ -21,11 +21,6 @@ on:
         required: false
         type: string
         default: ''
-      openwrt_ref:
-        description: 'OpenWrt 分支或标签（默认 openwrt-25.12，失败自动回退 main/HEAD）'
-        required: false
-        type: string
-        default: 'openwrt-25.12'
 
 permissions:
   contents: read
@@ -46,10 +41,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
-      - name: Check shell scripts syntax
+      - name: Shell syntax
         run: |
           set -euo pipefail
           sh -n root/etc/init.d/manaray
@@ -57,95 +51,46 @@ jobs:
           sh -n root/usr/libexec/manaray/tproxy.sh
           sh -n root/usr/libexec/manaray/fw4-hook.sh
           sh -n root/usr/libexec/manaray/dep_check.sh
+          if [ -f root/etc/hotplug.d/firewall/99-manaray ]; then sh -n root/etc/hotplug.d/firewall/99-manaray; fi
 
-      - name: Validate JSON manifests
+      - name: JSON syntax
         run: |
           set -euo pipefail
           python3 -m json.tool root/usr/share/luci/menu.d/luci-app-manaray.json >/dev/null
           python3 -m json.tool root/usr/share/rpcd/acl.d/luci-app-manaray.json >/dev/null
 
   build-apk:
-    name: Build OpenWrt 25.12 x86_64 APK
+    name: Build APK
     needs: static-check
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    env:
-      INPUT_OPENWRT_REF: ${{ inputs.openwrt_ref || 'openwrt-25.12' }}
-    outputs:
-      apk_name: ${{ steps.collect.outputs.apk_name }}
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           path: pkg-src
 
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
-            gettext git libncurses-dev libssl-dev python3-setuptools rsync \
-            swig unzip zlib1g-dev file wget curl zstd jq
+          sudo apt-get install -y build-essential curl rsync zstd
 
-      - name: Free disk space on runner
-        run: |
-          df -h
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android || true
-          df -h
-
-      - name: Cache OpenWrt dl
-        uses: actions/cache@v5
-        with:
-          path: openwrt/dl
-          key: openwrt-dl-${{ runner.os }}-x86_64-${{ env.INPUT_OPENWRT_REF || 'openwrt-25.12' }}-${{ hashFiles('pkg-src/Makefile', 'pkg-src/.github/workflows/release-apk.yml') }}
-          restore-keys: |
-            openwrt-dl-${{ runner.os }}-x86_64-${{ env.INPUT_OPENWRT_REF || 'openwrt-25.12' }}-
-            openwrt-dl-${{ runner.os }}-x86_64-
-
-      - name: Cache OpenWrt toolchain & staging_dir
-        uses: actions/cache@v5
-        with:
-          path: |
-            openwrt/staging_dir/host
-            openwrt/staging_dir/hostpkg
-            openwrt/staging_dir/toolchain-*
-          key: openwrt-toolchain-${{ runner.os }}-x86_64-${{ env.INPUT_OPENWRT_REF || 'openwrt-25.12' }}-${{ hashFiles('pkg-src/Makefile', 'pkg-src/.github/workflows/release-apk.yml') }}
-          restore-keys: |
-            openwrt-toolchain-${{ runner.os }}-x86_64-${{ env.INPUT_OPENWRT_REF || 'openwrt-25.12' }}-
-            openwrt-toolchain-${{ runner.os }}-x86_64-
-
-      - name: Clone OpenWrt source from GitHub
-        timeout-minutes: 15
+      - name: Download OpenWrt SDK
         run: |
           set -euo pipefail
-          REPO_URL="https://github.com/openwrt/openwrt.git"
-          TARGET_REF="${INPUT_OPENWRT_REF:-openwrt-25.12}"
-          rm -rf "${GITHUB_WORKSPACE}/openwrt"
-          echo "Probing remote refs for ${REPO_URL}..."
-          git ls-remote --heads --tags "${REPO_URL}" | grep -E "25\.12|main|master" | head -n 30 || true
-          if git clone --depth 1 --branch "${TARGET_REF}" --single-branch "${REPO_URL}" "${GITHUB_WORKSPACE}/openwrt"; then
-            echo "Cloned ref: ${TARGET_REF}"
-          else
-            echo "Ref ${TARGET_REF} not found, falling back to default branch..."
-            git clone --depth 1 --single-branch "${REPO_URL}" "${GITHUB_WORKSPACE}/openwrt"
-          fi
-          cd "${GITHUB_WORKSPACE}/openwrt"
-          git rev-parse --short HEAD
+          SDK_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
+          MIRROR_URL="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
+          curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o /tmp/sdk.tar.zst "${SDK_URL}" \
+            || curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o /tmp/sdk.tar.zst "${MIRROR_URL}"
+          mkdir -p "${GITHUB_WORKSPACE}/sdk"
+          tar --use-compress-program=zstd -xf /tmp/sdk.tar.zst -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
 
-      - name: Configure feeds and install luci-base
-        timeout-minutes: 15
+      - name: Prepare package
         run: |
           set -euo pipefail
-          cd "${GITHUB_WORKSPACE}/openwrt"
-          sed -i -E 's|https?://git\.openwrt\.org/(openwrt/)?luci(\.git)?|https://github.com/openwrt/luci.git|g; s|https?://git\.openwrt\.org/(feed/)?packages(\.git)?|https://github.com/openwrt/packages.git|g' feeds.conf.default || true
-          ./scripts/feeds update base luci || ./scripts/feeds update -a
-          ./scripts/feeds install -p base apk || true
+          cd "${GITHUB_WORKSPACE}/sdk"
+          ./scripts/feeds update luci
           ./scripts/feeds install -p luci luci-base
-
-      - name: Prepare package source
-        run: |
-          set -euo pipefail
-          cd "${GITHUB_WORKSPACE}/openwrt"
           mkdir -p package/${PKG_NAME}
           rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/pkg-src/" "package/${PKG_NAME}/"
           chmod 755 "package/${PKG_NAME}/root/etc/init.d/manaray" \
@@ -156,58 +101,31 @@ jobs:
             chmod 755 "package/${PKG_NAME}/root/etc/hotplug.d/firewall/99-manaray"
           fi
 
-      - name: Configure target and build tools/apk
+      - name: Build APK
         run: |
           set -euo pipefail
-          cd "${GITHUB_WORKSPACE}/openwrt"
-          {
-            echo "CONFIG_TARGET_x86=y"
-            echo "CONFIG_TARGET_x86_64=y"
-            echo "CONFIG_TARGET_x86_64_DEVICE_generic=y"
-            echo "CONFIG_USE_APK=y"
-            echo "CONFIG_PACKAGE_${PKG_NAME}=m"
-            echo "# CONFIG_PACKAGE_lucihttp-lua is not set"
-            echo "# CONFIG_PACKAGE_luci-lua-runtime is not set"
-          } > .config
+          cd "${GITHUB_WORKSPACE}/sdk"
           make defconfig
-          grep -E "CONFIG_PACKAGE_(lucihttp-lua|luci-lua-runtime|${PKG_NAME})=" .config || true
-          make -j$(nproc) tools/install
-          make -j$(nproc) toolchain/install
-
-      - name: Prepare and compile target/linux (prevent missing modules.builtin)
-        run: |
-          set -euo pipefail
-          cd "${GITHUB_WORKSPACE}/openwrt"
-          make -j$(nproc) target/linux/prepare
-          make -j$(nproc) target/linux/compile V=s
-
-      - name: Build APK package
-        run: |
-          set -euo pipefail
-          cd "${GITHUB_WORKSPACE}/openwrt"
+          echo "CONFIG_PACKAGE_${PKG_NAME}=m" >> .config
+          make defconfig
           make package/${PKG_NAME}/compile V=s
 
-      - name: Collect APK artifacts
+      - name: Collect artifacts
         id: collect
         run: |
           set -euo pipefail
           mkdir -p "${GITHUB_WORKSPACE}/dist"
-          find "${GITHUB_WORKSPACE}/openwrt/bin" -type f \( -name "${PKG_NAME}*.apk" -o -name "${PKG_NAME}*.ipk" \) -exec cp -f {} "${GITHUB_WORKSPACE}/dist/" \;
+          find "${GITHUB_WORKSPACE}/sdk/bin" -type f \( -name "${PKG_NAME}*.apk" -o -name "${PKG_NAME}*.ipk" \) -exec cp -f {} "${GITHUB_WORKSPACE}/dist/" \;
           ls -la "${GITHUB_WORKSPACE}/dist/"
           PKG_FILE="$(ls -1 "${GITHUB_WORKSPACE}/dist/"${PKG_NAME}* 2>/dev/null | head -n 1 || true)"
-          if [ -z "${PKG_FILE}" ]; then
-            echo "未找到编译生成的 APK/IPK 文件，列出 bin 目录供排查："
-            find "${GITHUB_WORKSPACE}/openwrt/bin" -maxdepth 4 -type f || true
-            exit 1
-          fi
-          rm -f "${GITHUB_WORKSPACE}/dist/sha256sums.txt"
+          [ -n "${PKG_FILE}" ] || { echo "未找到编译产物"; exit 1; }
           (cd "${GITHUB_WORKSPACE}/dist" && sha256sum * > sha256sums.txt)
           echo "apk_name=$(basename "${PKG_FILE}")" >> "${GITHUB_OUTPUT}"
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v7
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: luci-app-manaray-x86_64-apk
+          name: luci-app-manaray-apk
           path: dist/*
           if-no-files-found: error
 
@@ -215,15 +133,13 @@ jobs:
     name: Publish GitHub Release
     needs: build-apk
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
     permissions:
       contents: write
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
     steps:
-      - name: Download APK artifact
-        uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v4
         with:
-          name: luci-app-manaray-x86_64-apk
+          name: luci-app-manaray-apk
           path: dist
 
       - name: Resolve release tag
@@ -237,8 +153,7 @@ jobs:
           elif [[ -n "${INPUT_RELEASE_TAG}" ]]; then
             echo "name=${INPUT_RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
           else
-            echo "手动发布 Release 时请填写 release_tag"
-            exit 1
+            echo "手动发布 Release 时请填写 release_tag"; exit 1
           fi
 
       - name: Create GitHub Release
