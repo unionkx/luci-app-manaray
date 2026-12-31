@@ -77,6 +77,7 @@ jobs:
             while IFS= read -r f; do
               [ -n "$f" ] || continue
               sed -i 's/-DBUILD_LUA:BOOL=ON/-DBUILD_LUA:BOOL=OFF/g;s/-DBUILD_LUA=ON/-DBUILD_LUA=OFF/g;s/BUILD_LUA=ON/BUILD_LUA=OFF/g' "$f" || true
+              sed -i 's/-DBUILD_UCODE:BOOL=ON/-DBUILD_UCODE:BOOL=OFF/g;s/-DBUILD_UCODE=ON/-DBUILD_UCODE=OFF/g;s/BUILD_UCODE=ON/BUILD_UCODE=OFF/g' "$f" || true
             done < <(find "$d" -type f \( -name 'Makefile' -o -name '*.mk' -o -name 'CMakeLists.txt' \) -path '*lucihttp*' 2>/dev/null)
           done
           for f in feeds/luci/contrib/package/lucihttp/Makefile package/feeds/luci/lucihttp/Makefile; do
@@ -95,11 +96,13 @@ jobs:
             echo "# CONFIG_PACKAGE_luci-lua-runtime is not set"
           } > .config
           make defconfig
-          # prebuild lua headers so lucihttp-lua (if selected) can compile
+          # prebuild lua/ucode headers so lucihttp bindings (if selected) can compile
           make package/lua/compile V=s -j1 || true
           make package/liblua/compile V=s -j1 || true
+          make package/ucode/compile V=s -j1 || true
+          make package/libucode/compile V=s -j1 || true
           # ensure lua binding packages stay disabled after defconfig
-          for k in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_lucihttp-mod-lua CONFIG_PACKAGE_luci-lua-runtime; do
+          for k in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_lucihttp-mod-lua CONFIG_PACKAGE_luci-lua-runtime CONFIG_PACKAGE_liblucihttp-ucode CONFIG_PACKAGE_lucihttp-mod-ucode; do
             sed -i "s/^${k}=.*/# ${k} is not set/" .config || true
             grep -q "^# ${k} is not set" .config || echo "# ${k} is not set" >> .config
           done
