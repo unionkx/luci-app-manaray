@@ -40,8 +40,8 @@ jobs:
           sh -n root/etc/init.d/manaray
           sh -n root/etc/uci-defaults/40_luci-manaray
           sh -n root/usr/libexec/manaray/tproxy.sh
-          sh -n root/usr/libexec/manaray/fw4-hook.sh
           sh -n root/usr/libexec/manaray/dep_check.sh
+          if [ -f root/usr/libexec/manaray/fw4-hook.sh ]; then sh -n root/usr/libexec/manaray/fw4-hook.sh; fi
           if [ -f root/etc/hotplug.d/firewall/99-manaray ]; then sh -n root/etc/hotplug.d/firewall/99-manaray; fi
 
       - name: JSON syntax
@@ -87,7 +87,8 @@ jobs:
           chmod 755 "package/${PKG_NAME}/root/etc/init.d/manaray" \
                     "package/${PKG_NAME}/root/etc/uci-defaults/40_luci-manaray" \
                     "package/${PKG_NAME}/root/usr/libexec/manaray/"*.sh \
-                    "package/${PKG_NAME}/root/usr/libexec/manaray/"*.uc
+                    "package/${PKG_NAME}/root/usr/libexec/manaray/"*.uc \
+                    "package/${PKG_NAME}/root/usr/share/rpcd/ucode/luci.manaray"
           if [ -f "package/${PKG_NAME}/root/etc/hotplug.d/firewall/99-manaray" ]; then
             chmod 755 "package/${PKG_NAME}/root/etc/hotplug.d/firewall/99-manaray"
           fi
