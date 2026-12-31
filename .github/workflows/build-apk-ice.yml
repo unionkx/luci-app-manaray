@@ -46,9 +46,9 @@ jobs:
         run: |
           set -euo pipefail
           BASES=(
-            "https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
-            "https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
             "https://mirrors.ustc.edu.cn/openwrt/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
+            "https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
+            "https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
           )
           ok=0
           for BASE in "${BASES[@]}"; do
