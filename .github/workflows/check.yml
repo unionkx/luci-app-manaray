@@ -41,3 +41,10 @@ jobs:
             echo "check: $f"
             node --check "$f"
           done
+
+      - name: Version format (ice + yymmddhhmm)
+        run: |
+          set -euo pipefail
+          ver=$(sed -n 's/^PKG_VERSION:=//p' Makefile | head -n1)
+          echo "PKG_VERSION=$ver"
+          echo "$ver" | grep -Eq '^ice[0-9]{10}$'
