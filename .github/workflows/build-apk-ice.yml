@@ -25,13 +25,13 @@ env:
   OPENWRT_VERSION: '25.12.7'
   SDK_ARCH_DIR: 'x86/64'
   SDK_TAR_NAME: 'openwrt-sdk-25.12.7-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst'
-  PKG_NAME: 'luci-app-manaray'
+  PKG_NAME: luci-app-manaray
 
 jobs:
   build-apk:
     name: Build APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,9 +41,9 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential curl rsync zstd python3
+          sudo apt-get install -y curl rsync zstd fakeroot
 
-      - name: Download OpenWrt SDK
+      - name: Download OpenWrt SDK (for apk tool)
         run: |
           set -euo pipefail
           SDK_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
@@ -53,63 +53,57 @@ jobs:
           mkdir -p "${GITHUB_WORKSPACE}/sdk"
           tar --use-compress-program=zstd -xf /tmp/sdk.tar.zst -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
 
-      - name: Prepare package
+      - name: Build APK package
         run: |
           set -euo pipefail
-          cd "${GITHUB_WORKSPACE}/sdk"
-          ./scripts/feeds update luci packages
-          ./scripts/feeds install -p luci luci-base
-          ./scripts/feeds install -p packages libnl-tiny libubox ubus ucode || true
-          # lucihttp 在 SDK 交叉编译时会尝试构建 lua/ucode 绑定并缺少头文件；本包不需要
-          if [ -f feeds/luci/contrib/package/lucihttp/Makefile ]; then
-            sed -i 's/BUILD_LUA=ON/BUILD_LUA=OFF/g; s/BUILD_UCODE=ON/BUILD_UCODE=OFF/g; s/,ON,OFF)/,OFF,OFF)/g' feeds/luci/contrib/package/lucihttp/Makefile
-            sed -i 's|.*usr/lib/ucode/lucihttp.so.*|	true # skipped lucihttp ucode binding|' feeds/luci/contrib/package/lucihttp/Makefile || true
-            sed -i 's|.*usr/lib/lua/lucihttp.so.*|	true # skipped lucihttp lua binding|' feeds/luci/contrib/package/lucihttp/Makefile || true
-          fi
-          mkdir -p package/${PKG_NAME}
-          rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/pkg-src/" "package/${PKG_NAME}/"
-          chmod 755 "package/${PKG_NAME}/root/etc/init.d/manaray" \
-                    "package/${PKG_NAME}/root/etc/uci-defaults/40_luci-manaray" \
-                    "package/${PKG_NAME}/root/usr/libexec/manaray/"*.sh \
-                    "package/${PKG_NAME}/root/usr/libexec/manaray/"*.uc
-          if [ -f "package/${PKG_NAME}/root/etc/hotplug.d/firewall/99-manaray" ]; then
-            chmod 755 "package/${PKG_NAME}/root/etc/hotplug.d/firewall/99-manaray"
+          SDK="${GITHUB_WORKSPACE}/sdk"
+          SRC="${GITHUB_WORKSPACE}/pkg-src"
+          PKGROOT="${GITHUB_WORKSPACE}/pkgroot"
+          DIST="${GITHUB_WORKSPACE}/dist"
+          rm -rf "$PKGROOT" "$DIST"
+          mkdir -p "$PKGROOT" "$DIST"
+
+          # copy package files (root/ maps to /)
+          rsync -a "${SRC}/root/" "${PKGROOT}/"
+          mkdir -p "${PKGROOT}/www"
+          rsync -a "${SRC}/htdocs/" "${PKGROOT}/www/"
+
+          # permissions
+          chmod 755 "${PKGROOT}/etc/init.d/manaray" \
+                    "${PKGROOT}/etc/uci-defaults/40_luci-manaray" \
+                    "${PKGROOT}/usr/libexec/manaray/"*.sh \
+                    "${PKGROOT}/usr/libexec/manaray/"*.uc
+          if [ -f "${PKGROOT}/etc/hotplug.d/firewall/99-manaray" ]; then
+            chmod 755 "${PKGROOT}/etc/hotplug.d/firewall/99-manaray"
           fi
 
-      - name: Build APK
-        run: |
-          set -euo pipefail
-          cd "${GITHUB_WORKSPACE}/sdk"
-          {
-            echo "CONFIG_TARGET_x86=y"
-            echo "CONFIG_TARGET_x86_64=y"
-            echo "CONFIG_TARGET_x86_64_DEVICE_generic=y"
-            echo "CONFIG_PACKAGE_${PKG_NAME}=m"
-            echo "# CONFIG_PACKAGE_liblucihttp-lua is not set"
-            echo "# CONFIG_PACKAGE_liblucihttp-ucode is not set"
-            echo "# CONFIG_PACKAGE_luci-lib-base is not set"
-            echo "# CONFIG_PACKAGE_luci-lua-runtime is not set"
-            echo "# CONFIG_PACKAGE_ucode-mod-lua is not set"
-          } > .config
-          make defconfig
-          for p in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_liblucihttp-ucode CONFIG_PACKAGE_luci-lib-base CONFIG_PACKAGE_luci-lua-runtime CONFIG_PACKAGE_ucode-mod-lua; do
-            sed -i "s/^${p}=.*/# ${p} is not set/" .config
-            grep -q "^# ${p} is not set" .config || echo "# ${p} is not set" >> .config
+          VER=$(sed -n 's/^PKG_VERSION:=//p' "${SRC}/Makefile" | head -n1)
+          REL=$(sed -n 's/^PKG_RELEASE:=//p' "${SRC}/Makefile" | head -n1)
+          [ -n "$VER" ] || { echo "PKG_VERSION missing"; exit 1; }
+          [ -n "$REL" ] || REL=1
+
+          APK=""
+          for c in "${SDK}/staging_dir/host/bin/apk" "${SDK}/staging_dir/hostpkg/bin/apk" "$(command -v apk || true)"; do
+            if [ -n "$c" ] && [ -x "$c" ]; then APK="$c"; break; fi
           done
-          make defconfig
-          make package/${PKG_NAME}/compile V=s -j1
+          [ -n "$APK" ] || { echo "apk tool not found in SDK"; find "${SDK}/staging_dir" -name 'apk*' -type f | head -20; exit 1; }
+          echo "Using apk tool: $APK"
 
-      - name: Collect artifacts
-        id: collect
-        run: |
-          set -euo pipefail
-          mkdir -p "${GITHUB_WORKSPACE}/dist"
-          find "${GITHUB_WORKSPACE}/sdk/bin" -type f \( -name "${PKG_NAME}*.apk" -o -name "${PKG_NAME}*.ipk" \) -exec cp -f {} "${GITHUB_WORKSPACE}/dist/" \;
-          ls -la "${GITHUB_WORKSPACE}/dist/"
-          PKG_FILE="$(ls -1 "${GITHUB_WORKSPACE}/dist/"/${PKG_NAME}* 2>/dev/null | head -n 1 || true)"
-          [ -n "${PKG_FILE}" ] || { echo "未找到编译产物"; exit 1; }
-          (cd "${GITHUB_WORKSPACE}/dist" && sha256sum * > sha256sums.txt)
-          echo "apk_name=$(basename "${PKG_FILE}")" >> "${GITHUB_OUTPUT}"
+          # build .apk (OpenWrt 25.12 / Alpine APK format)
+          fakeroot "$APK" mkpkg \
+            --info "name:${PKG_NAME}" \
+            --info "version:${VER}-r${REL}" \
+            --info "description:ManaRay Xray client for LuCI (OpenWrt 25.12)" \
+            --info "arch:noarch" \
+            --info "license:AGPL-3.0-only" \
+            --info "origin:feeds/luci/${PKG_NAME}" \
+            --info "url:https://github.com/unionkx/manaray" \
+            --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci" \
+            --files "$PKGROOT" \
+            --output "${DIST}/${PKG_NAME}_${VER}-r${REL}_all.apk"
+
+          ls -la "${DIST}/"
+          (cd "${DIST}" && sha256sum * > sha256sums.txt)
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
