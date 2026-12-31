@@ -11,16 +11,13 @@ const MIN_VALID_BYTES = 1024;
 const STATUS_FILE = '/tmp/manaray-geo-update.json';
 
 const URLS = {
-	'xray-rules-dat': {
-		geoip: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geoip.dat',
-		geosite: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geosite.dat'
-	},
 	'v2raya-dist-rules-dat': {
 		geoip: 'https://raw.githubusercontent.com/v2rayA/dist-v2ray-rules-dat/master/geoip.dat',
 		geosite: 'https://raw.githubusercontent.com/v2rayA/dist-v2ray-rules-dat/master/geosite.dat'
 	},
-	'domain-list-community': {
-		geosite: 'https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat'
+	'xray-rules-dat': {
+		geoip: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geoip.dat',
+		geosite: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geosite.dat'
 	}
 };
 
@@ -55,10 +52,10 @@ function resolve_asset_dir(cursor) {
 }
 
 function resolve_source(cursor) {
-	let src = lower(trim(str((cursor.get(NAME, 'rules', 'geo_source')) ?? 'xray-rules-dat')));
-	if (src === 'xray-rules-dat' || src === 'domain-list-community' || src === 'v2raya-dist-rules-dat')
+	let src = lower(trim(str((cursor.get(NAME, 'rules', 'geo_source')) ?? 'v2raya-dist-rules-dat')));
+	if (src === 'v2raya-dist-rules-dat' || src === 'xray-rules-dat')
 		return src;
-	return 'xray-rules-dat';
+	return 'v2raya-dist-rules-dat';
 }
 
 function file_exists(path) {
@@ -158,9 +155,6 @@ function update_file(kind, filename) {
 	let source = resolve_source(cursor);
 	let asset_dir = resolve_asset_dir(cursor);
 
-	if (kind === 'geoip' && source === 'domain-list-community') {
-		return { ok: false, code: 1, message: 'domain-list-community 仅提供 GeoSite，不支持 GeoIP' };
-	}
 
 	let urls = URLS[source];
 	let url = urls ? urls[kind] : null;

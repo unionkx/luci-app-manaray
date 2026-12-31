@@ -35,9 +35,8 @@ const ALLOWED_LOG_FILES = {
 };
 
 const ALLOWED_GEO_SOURCES = {
-	'xray-rules-dat': true,
 	'v2raya-dist-rules-dat': true,
-	'domain-list-community': true
+	'xray-rules-dat': true
 };
 
 function str(v) {
@@ -514,14 +513,14 @@ const methods = {
 			let g = cursor.get_all(NAME, 'global') ?? {};
 			let rules = cursor.get_all(NAME, 'rules') ?? {};
 			let asset_dir = resolve_asset_dir(g);
-			let source = lc(str(rules.geo_source ?? 'xray-rules-dat'));
+			let source = lc(str(rules.geo_source ?? 'v2raya-dist-rules-dat'));
 			if (!ALLOWED_GEO_SOURCES[source])
-				source = 'xray-rules-dat';
+				source = 'v2raya-dist-rules-dat';
 
 			return {
 				ok: true,
 				source: source,
-				supports_geoip: (source !== 'domain-list-community'),
+				supports_geoip: true,
 				supports_geosite: true,
 				geoip: geo_file_info(`${asset_dir}/geoip.dat`),
 				geosite: geo_file_info(`${asset_dir}/geosite.dat`)
@@ -554,17 +553,7 @@ const methods = {
 	update_geoip: {
 		call: function() {
 			let cursor = uci.cursor();
-			let source = lc(str(cursor.get(NAME, 'rules', 'geo_source') ?? 'xray-rules-dat'));
-			if (source === 'domain-list-community') {
-				return {
-					ok: false,
-					code: 1,
-					kind: 'geoip',
-					source: source,
-					message: 'domain-list-community 仅支持 GeoSite，不支持更新 GeoIP'
-				};
-			}
-
+			let source = lc(str(cursor.get(NAME, 'rules', 'geo_source') ?? 'v2raya-dist-rules-dat'));
 			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
 			let st = (raw !== '') ? json(raw) : null;
 			if (type(st) === 'object' && st && st.running) {
@@ -588,9 +577,9 @@ const methods = {
 	update_geosite: {
 		call: function() {
 			let cursor = uci.cursor();
-			let source = lc(str(cursor.get(NAME, 'rules', 'geo_source') ?? 'xray-rules-dat'));
+			let source = lc(str(cursor.get(NAME, 'rules', 'geo_source') ?? 'v2raya-dist-rules-dat'));
 			if (!ALLOWED_GEO_SOURCES[source])
-				source = 'xray-rules-dat';
+				source = 'v2raya-dist-rules-dat';
 
 			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
 			let st = (raw !== '') ? json(raw) : null;

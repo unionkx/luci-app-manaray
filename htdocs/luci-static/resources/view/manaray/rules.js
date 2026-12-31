@@ -71,8 +71,8 @@ return view.extend({
 
 	render: function(data) {
 		var geoInfo = (data && data[1]) ? data[1] : {};
-		var currentSource = uci.get('manaray', 'rules', 'geo_source') || geoInfo.source || 'xray-rules-dat';
-		var supportsGeoIP = (currentSource !== 'domain-list-community');
+		var currentSource = uci.get('manaray', 'rules', 'geo_source') || geoInfo.source || 'v2raya-dist-rules-dat';
+		var supportsGeoIP = true;
 
 		var m = new form.Map('manaray', _('分流规则'),
 			_('配置路由分流模式、自定义域名/IP 列表以及 GeoIP / GeoSite 规则数据更新。'));
@@ -106,11 +106,10 @@ return view.extend({
 		addRuleListOption('block_domain', _('拦截域名'), 'geosite:category-ads-all');
 
 		o = s.taboption('geo', form.ListValue, 'geo_source', _('更新源'),
-			_('XTLS/Xray-rules-dat 与 v2rayA/dist-v2ray-rules-dat（Loyalsoldier）提供 GeoIP+GeoSite；domain-list-community 仅提供 GeoSite（dlc.dat）。'));
-		o.value('xray-rules-dat', 'Xray-rules-dat (XTLS)');
-		o.value('v2raya-dist-rules-dat', 'v2rayA/dist-v2ray-rules-dat (Loyalsoldier, 含 GFW)');
-		o.value('domain-list-community', 'domain-list-community（仅 GeoSite）');
-		o.default = 'xray-rules-dat';
+			_('v2rayA/dist-v2ray-rules-dat（Loyalsoldier）与 XTLS/Xray-rules-dat 均提供 GeoIP + GeoSite。'));
+		o.value('v2raya-dist-rules-dat', 'v2rayA/dist-v2ray-rules-dat（Loyalsoldier，默认）');
+		o.value('xray-rules-dat', 'XTLS/Xray-rules-dat（备用）');
+		o.default = 'v2raya-dist-rules-dat';
 		o.rmempty = false;
 
 		o = s.taboption('geo', form.Flag, 'geo_auto_update', _('启用自动更新'));
@@ -195,8 +194,7 @@ return view.extend({
 		var geoCard = E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('Geo 操作与目录状态')),
 			E('p', { 'class': 'cbi-map-descr' },
-				_('目标目录：') + assetDir +
-				(supportsGeoIP ? '' : ' · ' + _('当前源不支持 GeoIP 更新'))),
+				_('目标目录：') + assetDir),
 			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
 				ipBtn,
 				siteBtn,
@@ -205,14 +203,7 @@ return view.extend({
 		]);
 
 		return m.render().then(function(mapEl) {
-			var srcSelect = mapEl.querySelector('select[id*="geo_source"]');
-			if (srcSelect) {
-				var syncGeoIPBtn = function() {
-					ipBtn.disabled = (srcSelect.value === 'domain-list-community');
-				};
-				srcSelect.addEventListener('change', syncGeoIPBtn);
-				syncGeoIPBtn();
-			}
+			/* 当前 Geo 源均支持 GeoIP/GeoSite，无需切换禁用 */
 		var cssLink = document.querySelector('link[data-manaray-css="1"]');
 		if (!cssLink) {
 			cssLink = E('link', {
