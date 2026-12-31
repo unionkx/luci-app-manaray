@@ -73,11 +73,13 @@ start_service() {
 
 	if ! /usr/bin/ucode "$GEN_SCRIPT"; then
 		logger -t "$NAME" "配置生成或 xray run -test 校验失败，终止启动"
+		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
 		return 1
 	fi
 
 	if [ ! -s "$CONFIG_FILE" ]; then
 		logger -t "$NAME" "正式配置文件不存在或为空: ${CONFIG_FILE}"
+		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
 		return 1
 	fi
 

@@ -315,7 +315,8 @@ const methods = {
 			} else if (key === 'config') {
 				let raw = read_file_safe(CONFIG_JSON);
 				if (raw !== '') {
-					raw = replace(raw, /("(?:id|password)"\s*:\s*")[^"]*(")/g, '$1***$2');
+					// 脱敏敏感字段（UUID/密码/REALITY 凭据等）
+					raw = replace(raw, /("(?:id|password|publicKey|shortId|spiderX)"\s*:\s*")[^"]*(")/g, '$1***$2');
 					content = tail_text(raw, lines);
 				}
 			} else if (key === 'xray') {

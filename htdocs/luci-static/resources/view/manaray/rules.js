@@ -23,15 +23,6 @@ var callUpdateGeoSite = rpc.declare({
 	expect: {}
 });
 
-function splitLines(val) {
-	if (Array.isArray(val))
-		return val;
-	return String(val || '')
-		.split(/[\r\n,]+/)
-		.map(function(s) { return s.trim(); })
-		.filter(function(s) { return s.length > 0; });
-}
-
 return view.extend({
 	load: function() {
 		return Promise.all([
