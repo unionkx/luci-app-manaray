@@ -81,6 +81,15 @@ jobs:
           REL=$(sed -n 's/^PKG_RELEASE:=//p' "${SRC}/Makefile" | head -n1)
           [ -n "$VER" ] || { echo "PKG_VERSION missing"; exit 1; }
           [ -n "$REL" ] || REL=1
+          # Alpine/OpenWrt APK version must start with a digit; keep ice timestamp numeric-safe
+          APK_VER="$VER"
+          case "$APK_VER" in
+            ice*) APK_VER="${APK_VER#ice}" ;;
+          esac
+          case "$APK_VER" in
+            [0-9]*) ;;
+            *) APK_VER="0.${APK_VER}" ;;
+          esac
 
           APK=""
           for c in "${SDK}/staging_dir/host/bin/apk" "${SDK}/staging_dir/hostpkg/bin/apk" "$(command -v apk || true)"; do
@@ -92,8 +101,8 @@ jobs:
           # build .apk (OpenWrt 25.12 / Alpine APK format)
           fakeroot "$APK" mkpkg \
             --info "name:${PKG_NAME}" \
-            --info "version:${VER}-r${REL}" \
-            --info "description:ManaRay Xray client for LuCI (OpenWrt 25.12)" \
+            --info "version:${APK_VER}-r${REL}" \
+            --info "description:ManaRay Xray client for LuCI (OpenWrt 25.12) ${VER}" \
             --info "arch:noarch" \
             --info "license:AGPL-3.0-only" \
             --info "origin:feeds/luci/${PKG_NAME}" \
