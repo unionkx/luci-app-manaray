@@ -89,6 +89,8 @@ return view.extend({
 		var origRenderRowActions = s.renderRowActions;
 		s.renderRowActions = function(section_id) {
 			var td = origRenderRowActions ? origRenderRowActions.apply(this, arguments) : E('td', { 'class': 'td cbi-section-actions' });
+			if (!td)
+				td = E('td', { 'class': 'td cbi-section-actions' });
 			var container = td.querySelector('div') || td;
 
 			var updateBtn = E('button', {

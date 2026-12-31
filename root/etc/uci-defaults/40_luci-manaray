@@ -7,9 +7,9 @@ chmod 755 /etc/init.d/manaray 2>/dev/null || true
 chmod 755 /usr/libexec/manaray/*.sh 2>/dev/null || true
 chmod 755 /usr/libexec/manaray/*.uc 2>/dev/null || true
 chmod 755 /usr/share/rpcd/ucode/luci.manaray 2>/dev/null || true
-chmod 755 /etc/hotplug.d/firewall/99-manaray 2>/dev/null || true
+# 清理旧版遗留文件（若存在）
 rm -f /usr/share/rpcd/ucode/manaray 2>/dev/null || true
-chmod 755 /usr/share/rpcd/ucode/manaray 2>/dev/null || true
+rm -f /etc/hotplug.d/firewall/99-manaray 2>/dev/null || true
 
 # 仅首次初始化时写入默认值，不在升级时覆盖用户配置
 if [ -z "$(uci -q get manaray.global.enabled)" ]; then

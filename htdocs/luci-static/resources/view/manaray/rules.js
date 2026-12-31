@@ -153,7 +153,7 @@ return view.extend({
 					checkBtn.disabled = false;
 				});
 			})
-		}, _('检查更新'));
+		}, _('刷新本地状态'));
 
 		var assetDir = geoInfo.asset_dir || uci.get('manaray', 'global', 'asset_dir') || '/usr/share/xray';
 		var geoCard = E('div', { 'class': 'cbi-section' }, [
@@ -177,17 +177,18 @@ return view.extend({
 				srcSelect.addEventListener('change', syncGeoIPBtn);
 				syncGeoIPBtn();
 			}
-		var cssLink = document.querySelector('link[data-manaray-css="1"]');
-		if (!cssLink) {
-			cssLink = E('link', {
-				'rel': 'stylesheet',
-				'href': L.resource('manaray/common.css'),
-				'data-manaray-css': '1'
-			});
-			document.head.appendChild(cssLink);
-		}
-			return Promise.resolve(mapEl); }).then(function(mapEl) {
-			return E('div', { 'class': 'manaray-rules-wrap' }, [
+			var cssLink = document.querySelector('link[data-manaray-css="1"]');
+			if (!cssLink) {
+				cssLink = E('link', {
+					'rel': 'stylesheet',
+					'href': L.resource('manaray/common.css'),
+					'data-manaray-css': '1'
+				});
+				document.head.appendChild(cssLink);
+			}
+			return Promise.resolve(mapEl);
+		}).then(function(mapEl) {
+			return E('div', { 'class': 'manaray-rules-wrap manaray-view' }, [
 				mapEl,
 				geoCard
 			]);

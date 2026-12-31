@@ -147,8 +147,10 @@ case "$1" in
 	start|restart)
 		if [ "$PROXY_MODE" = "redirect" ]; then
 			setup_redirect
-		else
+		elif [ "$PROXY_MODE" = "tproxy" ]; then
 			setup_tproxy
+		else
+			cleanup_rules
 		fi
 		;;
 	stop)

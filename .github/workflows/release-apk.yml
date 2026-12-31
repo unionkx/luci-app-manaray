@@ -51,6 +51,11 @@ jobs:
           mkdir -p openwrt/package/luci-app-manaray
           rsync -a --exclude='.git' --exclude='.github' pkg/ openwrt/package/luci-app-manaray/
           sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${PKG_VERSION}/" openwrt/package/luci-app-manaray/Makefile
+          chmod 755 openwrt/package/luci-app-manaray/root/etc/init.d/manaray \
+                    openwrt/package/luci-app-manaray/root/etc/uci-defaults/40_luci-manaray \
+                    openwrt/package/luci-app-manaray/root/usr/libexec/manaray/*.sh \
+                    openwrt/package/luci-app-manaray/root/usr/libexec/manaray/*.uc \
+                    openwrt/package/luci-app-manaray/root/usr/share/rpcd/ucode/luci.manaray
           echo "PKG_VERSION=${PKG_VERSION}"
 
       - name: Update feeds (GitHub mirrors)

@@ -305,7 +305,7 @@ const methods = {
 	},
 
 	tail_log: {
-		args: { file: 'string', lines: 'number' },
+		args: { file: 'manaray', lines: 100 },
 		call: function(req) {
 			let key = ALLOWED_LOG_FILES[lc(string(req?.args?.file ?? 'manaray'))];
 			if (!key)
@@ -342,7 +342,7 @@ const methods = {
 	},
 
 	logs: {
-		args: { lines: 'number' },
+		args: { lines: 100 },
 		call: function(req) {
 			let lines = clamp_lines(req?.args?.lines);
 			let manaray_res = exec_capture(`logread -e manaray 2>/dev/null | tail -n ${lines}`);
@@ -358,7 +358,7 @@ const methods = {
 	},
 
 	service_action: {
-		args: { action: 'string' },
+		args: { action: 'start' },
 		call: function(req) {
 			let action = lc(trim(string(req?.args?.action ?? '')));
 			if (!ALLOWED_ACTIONS[action])
@@ -384,7 +384,7 @@ const methods = {
 	},
 
 	set_current_node: {
-		args: { node_id: 'string' },
+		args: { node_id: 'node_id' },
 		call: function(req) {
 			let node_id = trim(string(req?.args?.node_id ?? ''));
 			if (node_id !== '' && !is_valid_id(node_id))
@@ -410,7 +410,7 @@ const methods = {
 	},
 
 	update_subscribe: {
-		args: { sub_id: 'string' },
+		args: { sub_id: 'sub_id' },
 		call: function(req) {
 			let sub_id = trim(string(req?.args?.sub_id ?? ''));
 			let cursor = uci.cursor();
@@ -440,14 +440,14 @@ const methods = {
 	},
 
 	update_sub: {
-		args: { sub_id: 'string' },
+		args: { sub_id: 'sub_id' },
 		call: function(req) {
 			return methods.update_subscribe.call(req);
 		}
 	},
 
 	clear_sub_nodes: {
-		args: { sub_id: 'string' },
+		args: { sub_id: 'sub_id' },
 		call: function(req) {
 			let sub_id = trim(string(req?.args?.sub_id ?? ''));
 			if (!is_valid_id(sub_id))

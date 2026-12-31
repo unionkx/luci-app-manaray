@@ -105,7 +105,7 @@ function url_decode(s) {
 		if (ch === '%' && i + 2 < n) {
 			let hex = substr(raw, i + 1, 2);
 			if (match(hex, /^[0-9A-Fa-f]{2}$/) != null) {
-				out += chr(int('0x' + hex));
+				out += chr(int(hex, 16));
 				i += 3;
 				continue;
 			}
@@ -385,9 +385,11 @@ function fetch_subscription(url, sub_id) {
 	return { ok: true, content: content };
 }
 
+let _ts_seq = 0;
 function now_timestamp() {
-	let tmp = `${RUNTIME_DIR}/ts.tmp`;
 	fs.mkdir(RUNTIME_DIR, 0o755);
+	_ts_seq = (_ts_seq + 1) % 100000;
+	let tmp = sprintf('%s/ts_%d_%d.tmp', RUNTIME_DIR, time(), _ts_seq);
 	let rc = system(`date "+%Y-%m-%d %H:%M" >${shell_quote(tmp)} 2>/dev/null`);
 	let ts = '';
 	if (rc === 0 && fs.stat(tmp))

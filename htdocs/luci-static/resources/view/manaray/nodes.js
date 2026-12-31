@@ -236,7 +236,7 @@ return view.extend({
 		};
 
 		return m.render().then(function(el) {
-		var cssLink = document.querySelector('link[data-manaray-css="1"]');
+			var cssLink = document.querySelector('link[data-manaray-css="1"]');
 		if (!cssLink) {
 			cssLink = E('link', {
 				'rel': 'stylesheet',

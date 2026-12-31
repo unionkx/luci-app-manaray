@@ -27,13 +27,6 @@ var callServiceAction = rpc.declare({
 
 var pollBusy = false;
 
-var callSetCurrentNode = rpc.declare({
-	object: 'luci.manaray',
-	method: 'set_current_node',
-	params: [ 'node_id' ],
-	expect: {}
-});
-
 function formatBytes(bytes) {
 	var n = Number(bytes || 0);
 	if (!n || n <= 0)
@@ -112,17 +105,7 @@ return view.extend({
 				var enabled = !!(st && st.enabled);
 				var action = (enabled || running) ? 'stop' : 'start';
 				toggleBtn.disabled = true;
-				var prep = Promise.resolve();
-				if (action === 'start' && !enabled) {
-					uci.set('manaray', 'global', 'enabled', '1');
-					prep = uci.save();
-				} else if (action === 'stop' && enabled) {
-					uci.set('manaray', 'global', 'enabled', '0');
-					prep = uci.save();
-				}
-				return prep.then(function() {
-					return callServiceAction(action);
-				}).then(function(res) {
+				return callServiceAction(action).then(function(res) {
 					if (res && res.ok) {
 						ui.addNotification(null, E('p', {}, (action === 'start') ? _('已启动服务') : _('已停止服务')), 'info');
 					} else {
@@ -210,6 +193,8 @@ return view.extend({
 				return;
 			var fresh = self.renderStatusCard(st || {});
 			container.parentNode.replaceChild(fresh, container);
+		}).catch(function() {
+			/* keep last rendered status on transient RPC errors */
 		}).finally(function() {
 			pollBusy = false;
 		});
@@ -310,7 +295,7 @@ return view.extend({
 		}, 5);
 
 		return m.render().then(function(mapEl) {
-		var cssLink = document.querySelector('link[data-manaray-css="1"]');
+			var cssLink = document.querySelector('link[data-manaray-css="1"]');
 		if (!cssLink) {
 			cssLink = E('link', {
 				'rel': 'stylesheet',
@@ -319,7 +304,8 @@ return view.extend({
 			});
 			document.head.appendChild(cssLink);
 		}
-			return Promise.resolve(mapEl); }).then(function(mapEl) {
+			return Promise.resolve(mapEl);
+		}).then(function(mapEl) {
 			var card = self.renderStatusCard(st);
 			return E('div', { 'class': 'manaray-view' }, [
 				card,

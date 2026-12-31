@@ -188,7 +188,7 @@ return view.extend({
 			preEl
 		]);
 
-				var cssLink = document.querySelector('link[data-manaray-css="1"]');
+		var cssLink = document.querySelector('link[data-manaray-css="1"]');
 		if (!cssLink) {
 			cssLink = E('link', {
 				'rel': 'stylesheet',
@@ -198,7 +198,7 @@ return view.extend({
 			document.head.appendChild(cssLink);
 		}
 
-		return E('div', { 'class': 'manaray-log-wrap' }, [
+		return E('div', { 'class': 'manaray-log-wrap manaray-view' }, [
 			diagSection,
 			logSection
 		]);

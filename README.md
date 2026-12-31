@@ -31,7 +31,7 @@
 
 2. **放入 `luci-app-manaray` 插件**
    ```sh
-   git clone https://github.com/unionkx/luci-app-manaray.git package/luci-app-manaray
+   git clone https://github.com/unionkx/manaray.git package/luci-app-manaray
    ```
 
 3. **在 `menuconfig` 中勾选插件与运行依赖**
@@ -54,7 +54,7 @@
 cd openwrt-sdk-25.12.*
 ./scripts/feeds update luci
 ./scripts/feeds install -a -p luci
-git clone https://github.com/unionkx/luci-app-manaray.git package/luci-app-manaray
+git clone https://github.com/unionkx/manaray.git package/luci-app-manaray
 make defconfig
 echo "CONFIG_PACKAGE_luci-app-manaray=m" >> .config
 make defconfig
@@ -68,8 +68,12 @@ make package/luci-app-manaray/compile V=s
 apk update
 apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
 /etc/init.d/manaray enable
+uci set manaray.global.enabled=1
+uci commit manaray
 /etc/init.d/manaray restart
 ```
+
+> `manaray.global.enabled` 默认为 `0`，需在 LuCI「概览」勾选「启用服务」或执行上述 `uci set` 后才启动 Xray 与透明代理。
 
 ## 排障提示
 
