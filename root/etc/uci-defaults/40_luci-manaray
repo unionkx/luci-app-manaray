@@ -20,4 +20,6 @@ rm -rf /tmp/luci-modulecache
 /etc/init.d/rpcd reload >/dev/null 2>&1 || true
 /etc/init.d/uhttpd reload >/dev/null 2>&1 || true
 
+rm -f /etc/uci-defaults/40_luci-manaray
+
 exit 0
