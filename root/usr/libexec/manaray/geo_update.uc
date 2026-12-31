@@ -14,10 +14,6 @@ const URLS = {
 	'v2raya-dist-rules-dat': {
 		geoip: 'https://raw.githubusercontent.com/v2rayA/dist-v2ray-rules-dat/master/geoip.dat',
 		geosite: 'https://raw.githubusercontent.com/v2rayA/dist-v2ray-rules-dat/master/geosite.dat'
-	},
-	'xray-rules-dat': {
-		geoip: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geoip.dat',
-		geosite: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geosite.dat'
 	}
 };
 
@@ -52,9 +48,6 @@ function resolve_asset_dir(cursor) {
 }
 
 function resolve_source(cursor) {
-	let src = lower(trim(str((cursor.get(NAME, 'rules', 'geo_source')) ?? 'v2raya-dist-rules-dat')));
-	if (src === 'v2raya-dist-rules-dat' || src === 'xray-rules-dat')
-		return src;
 	return 'v2raya-dist-rules-dat';
 }
 

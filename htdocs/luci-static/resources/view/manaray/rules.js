@@ -105,11 +105,8 @@ return view.extend({
 		addRuleListOption('proxy_ip', _('代理 IP / CIDR'), 'geoip:telegram');
 		addRuleListOption('block_domain', _('拦截域名'), 'geosite:category-ads-all');
 
-		o = s.taboption('geo', form.ListValue, 'geo_source', _('更新源'),
-			_('v2rayA/dist-v2ray-rules-dat（Loyalsoldier）与 XTLS/Xray-rules-dat 均提供 GeoIP + GeoSite。'));
-		o.value('v2raya-dist-rules-dat', 'v2rayA/dist-v2ray-rules-dat（Loyalsoldier，默认）');
-		o.value('xray-rules-dat', 'XTLS/Xray-rules-dat（备用）');
-		o.default = 'v2raya-dist-rules-dat';
+		o = s.taboption('geo', form.DummyValue, 'geo_source', _('更新源'));
+		o.cfgvalue = function() { return 'v2rayA/dist-v2ray-rules-dat（Loyalsoldier）'; };
 		o.rmempty = false;
 
 		o = s.taboption('geo', form.Flag, 'geo_auto_update', _('启用自动更新'));
