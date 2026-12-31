@@ -100,11 +100,11 @@ jobs:
           make package/liblua/compile V=s -j1 || true
           # ensure lua binding packages stay disabled after defconfig
           for k in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_lucihttp-mod-lua CONFIG_PACKAGE_luci-lua-runtime; do
-            sed -i "s/^=.*/#  is not set/" .config || true
-            grep -q "^#  is not set" .config || echo "#  is not set" >> .config
+            sed -i "s/^${k}=.*/# ${k} is not set/" .config || true
+            grep -q "^# ${k} is not set" .config || echo "# ${k} is not set" >> .config
           done
           make defconfig
-          make package//compile V=s -j1
+          make package/${PKG_NAME}/compile V=s -j1
 
       - name: Collect artifacts
         id: collect
