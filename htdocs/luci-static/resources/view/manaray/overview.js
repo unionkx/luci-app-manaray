@@ -105,7 +105,17 @@ return view.extend({
 				var enabled = !!(st && st.enabled);
 				var action = (enabled || running) ? 'stop' : 'start';
 				toggleBtn.disabled = true;
-				return callServiceAction(action).then(function(res) {
+				var prep = Promise.resolve();
+				if (action === 'start' && !enabled) {
+					uci.set('manaray', 'global', 'enabled', '1');
+					prep = uci.save().then(function() { return uci.apply('manaray'); }).catch(function() { return uci.apply(); });
+				} else if (action === 'stop' && enabled) {
+					uci.set('manaray', 'global', 'enabled', '0');
+					prep = uci.save().then(function() { return uci.apply('manaray'); }).catch(function() { return uci.apply(); });
+				}
+				return prep.then(function() {
+					return callServiceAction(action);
+				}).then(function(res) {
 					if (res && res.ok) {
 						ui.addNotification(null, E('p', {}, (action === 'start') ? _('已启动服务') : _('已停止服务')), 'info');
 					} else {

@@ -46,3 +46,32 @@ jobs:
             echo "check: $f"
             node --check "$f"
           done
+
+      - name: RPC / ACL consistency
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, json, re, sys
+
+          rpc = open('root/usr/share/rpcd/ucode/luci.manaray', encoding='utf-8').read()
+          assert "return { 'luci.manaray': methods };" in rpc, 'rpcd object name mismatch'
+          methods = set(re.findall(r'^\t([a-z_]+): \{$', rpc, re.M))
+          assert methods, 'no RPC methods found'
+
+          acl = json.load(open('root/usr/share/rpcd/acl.d/luci-app-manaray.json', encoding='utf-8'))
+          ubus = acl['luci-app-manaray']
+          allowed = set(ubus['read'].get('ubus', {}).get('luci.manaray', [])) | \
+                    set(ubus['write'].get('ubus', {}).get('luci.manaray', []))
+          assert methods == allowed, f'RPC/ACL mismatch: rpc-only={methods-allowed} acl-only={allowed-methods}'
+
+          js_methods = set()
+          for path in glob.glob('htdocs/luci-static/resources/view/manaray/*.js'):
+              js = open(path, encoding='utf-8').read()
+              js_methods |= set(re.findall(r"method: '([a-z_]+)'", js))
+          assert js_methods <= methods, f'JS calls undefined RPC methods: {js_methods-methods}'
+
+          # rpcd infers blobmsg type from the example value, so numeric args must use a number literal
+          assert not re.search(r"^\s*lines:\s*['\"]number['\"]", rpc, re.M), \
+              'numeric RPC arg lines must use an integer example value'
+          print(f'RPC methods: {len(methods)}, ACL methods: {len(allowed)}, JS methods: {len(js_methods)}')
+          PY

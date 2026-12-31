@@ -62,8 +62,9 @@ jobs:
         working-directory: openwrt
         run: |
           set -euo pipefail
-          sed -i -E 's|https?://git\.openwrt\.org/(openwrt/)?luci(\.git)?|https://github.com/openwrt/luci.git|g; s|https?://git\.openwrt\.org/(feed/)?packages(\.git)?|https://github.com/openwrt/packages.git|g' feeds.conf.default || true
-          ./scripts/feeds update luci base packages
+          sed -i -E 's#https?://git\.openwrt\.org/([^/]+/)?luci(\.git)?#https://github.com/openwrt/luci.git#g; s#https?://git\.openwrt\.org/([^/]+/)?packages(\.git)?#https://github.com/openwrt/packages.git#g' feeds.conf.default
+          grep -E 'src-git (luci|packages) https://github.com/openwrt/' feeds.conf.default
+          ./scripts/feeds update luci packages
           ./scripts/feeds install -p luci luci-base
 
       - name: Configure

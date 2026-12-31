@@ -98,7 +98,7 @@ function exec_capture(cmd) {
 }
 
 function find_xray_pid(xray_bin) {
-	let res = (xray_bin !== '') ? exec_capture('pgrep -f ' + shell_quote(xray_bin) + ' 2>/dev/null | head -n 1') : { code: 1, stdout: '' };
+	let res = (xray_bin !== '') ? exec_capture('pgrep -f ' + shell_quote('^' + xray_bin + ' run -c ') + ' 2>/dev/null | head -n 1') : { code: 1, output: '' };
 	if (res.code === 0 && res.output !== '') {
 		let pid = int(split(res.output, /\s+/)[0]);
 		if (pid > 0)
@@ -150,7 +150,9 @@ function count_uci_sections(cursor, section_type) {
 	return count;
 }
 
-function normalize_sub_result(sub_id, raw_code, raw_output, cursor) {
+function normalize_sub_result(sub_id, raw_code, raw_output) {
+	/* re-read UCI: the subprocess may have committed fresh node_count/last_update */
+	let cursor = uci.cursor();
 	let sub_cfg = (sub_id && is_valid_id(sub_id)) ? cursor.get_all(NAME, sub_id) : null;
 	let node_count = sub_cfg ? int(sub_cfg.node_count ?? 0) : 0;
 	let updated = sub_cfg ? string(sub_cfg.last_update ?? '') : '';
@@ -424,7 +426,7 @@ const methods = {
 				let res = exec_capture(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update ${shell_quote(sub_id)}`);
 				if (res.code === 0)
 					trigger_reload_best_effort();
-				return normalize_sub_result(sub_id, res.code, res.output, cursor);
+				return normalize_sub_result(sub_id, res.code, res.output);
 			}
 
 			let res = exec_capture(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update-all`);
