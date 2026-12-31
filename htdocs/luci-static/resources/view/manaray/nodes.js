@@ -34,15 +34,6 @@ return view.extend({
 
 		var o;
 
-		o = s.option(form.DummyValue, '_current', _('状态'));
-		o.modalonly = false;
-		o.cfgvalue = function(section_id) {
-			var cur = uci.get('manaray', 'global', 'current_node') || '';
-			if (cur === section_id)
-				return E('span', { 'class': 'label success' }, _('当前'));
-			return E('span', { 'class': 'label' }, '-');
-		};
-
 		o = s.option(form.Value, 'remark', _('备注'));
 		o.placeholder = _('例如：香港节点');
 		o.rmempty = false;
@@ -73,6 +64,7 @@ return view.extend({
 		o.rmempty = false;
 
 		o = s.option(form.ListValue, 'security', _('安全'));
+		o.modalonly = true;
 		o.value('none', _('无'));
 		o.value('tls', 'TLS');
 		o.value('reality', 'REALITY');
@@ -209,6 +201,16 @@ return view.extend({
 			var td = origRenderRowActions ? origRenderRowActions.apply(this, arguments) : E('td', { 'class': 'td cbi-section-actions' });
 			if (!td)
 				td = E('td', { 'class': 'td cbi-section-actions' });
+
+			td.querySelectorAll('.cbi-button-edit').forEach(function(btn) {
+				btn.textContent = _('编辑');
+				btn.title = _('编辑');
+			});
+			td.querySelectorAll('.cbi-button-remove').forEach(function(btn) {
+				btn.textContent = _('删除');
+				btn.title = _('删除');
+			});
+
 			var cur = uci.get('manaray', 'global', 'current_node') || '';
 			var btn = E('button', {
 				'class': 'btn cbi-button cbi-button-apply',
@@ -228,7 +230,7 @@ return view.extend({
 						ui.addNotification(null, E('p', {}, _('切换节点失败：') + ((res && res.message) || '')), 'danger');
 					});
 				})
-			}, (cur === section_id) ? _('已选中') : _('设为当前'));
+			}, (cur === section_id) ? _('当前') : _('设为当前'));
 
 			var container = td.querySelector('div') || td;
 			container.insertBefore(btn, container.firstChild);

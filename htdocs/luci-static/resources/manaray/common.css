@@ -18,3 +18,11 @@
 	flex-wrap: wrap;
 	align-items: center;
 }
+
+.manaray-view td.cbi-section-actions {
+	white-space: normal;
+}
+
+.manaray-view td.cbi-section-actions .cbi-button {
+	margin: 2px 2px;
+}
