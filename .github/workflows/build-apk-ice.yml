@@ -2,17 +2,6 @@ name: Build APK ice
 
 on:
   workflow_dispatch:
-    inputs:
-      publish_release:
-        description: '创建/更新 GitHub Release'
-        required: false
-        type: boolean
-        default: false
-      release_tag:
-        description: '手动发布时的标签名（例如 v2.0.0）'
-        required: false
-        type: string
-        default: ''
 
 permissions:
   contents: read
@@ -34,7 +23,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: pkg-src
 
@@ -46,12 +35,12 @@ jobs:
       - name: Download OpenWrt SDK (for apk tool)
         run: |
           set -euo pipefail
-          SDK_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
-          MIRROR_URL="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
-          curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o /tmp/sdk.tar.zst "${SDK_URL}" \
-            || curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o /tmp/sdk.tar.zst "${MIRROR_URL}"
+          BASE="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
+          curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o /tmp/sha256sums "${BASE}/sha256sums"
+          curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o "/tmp/${SDK_TAR_NAME}" "${BASE}/${SDK_TAR_NAME}"
+          (cd /tmp && grep "${SDK_TAR_NAME}" sha256sums | sed 's/ \*/  /' | sha256sum -c -)
           mkdir -p "${GITHUB_WORKSPACE}/sdk"
-          tar --use-compress-program=zstd -xf /tmp/sdk.tar.zst -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
+          tar --use-compress-program=zstd -xf "/tmp/${SDK_TAR_NAME}" -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
 
       - name: Build APK package
         run: |
@@ -76,15 +65,23 @@ jobs:
           if [ -f "${PKGROOT}/etc/hotplug.d/firewall/99-manaray" ]; then
             chmod 755 "${PKGROOT}/etc/hotplug.d/firewall/99-manaray"
           fi
+          if [ -f "${PKGROOT}/usr/share/rpcd/ucode/manaray" ]; then
+            chmod 755 "${PKGROOT}/usr/share/rpcd/ucode/manaray"
+          fi
 
           VER=$(sed -n 's/^PKG_VERSION:=//p' "${SRC}/Makefile" | head -n1)
           REL=$(sed -n 's/^PKG_RELEASE:=//p' "${SRC}/Makefile" | head -n1)
           [ -n "$VER" ] || { echo "PKG_VERSION missing"; exit 1; }
           [ -n "$REL" ] || REL=1
-          # Alpine/OpenWrt APK version must start with a digit; keep ice timestamp numeric-safe
+          # APK version must start with a digit; strip ice/ice2 prefix or suffix for internal version.
           APK_VER="$VER"
           case "$APK_VER" in
+            ice2*) APK_VER="${APK_VER#ice2}" ;;
             ice*) APK_VER="${APK_VER#ice}" ;;
+          esac
+          case "$APK_VER" in
+            *ice2) APK_VER="${APK_VER%ice2}" ;;
+            *ice) APK_VER="${APK_VER%ice}" ;;
           esac
           case "$APK_VER" in
             [0-9]*) ;;
@@ -105,9 +102,9 @@ jobs:
             --info "description:ManaRay Xray client for LuCI (OpenWrt 25.12) ${VER}" \
             --info "arch:noarch" \
             --info "license:AGPL-3.0-only" \
-            --info "origin:feeds/luci/${PKG_NAME}" \
+            --info "origin:github.com/unionkx/manaray" \
             --info "url:https://github.com/unionkx/manaray" \
-            --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci" \
+            --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci ip-full curl ca-bundle" \
             --files "$PKGROOT" \
             --output "${DIST}/${PKG_NAME}_${VER}-r${REL}_all.apk"
 
@@ -115,8 +112,8 @@ jobs:
           (cd "${DIST}" && sha256sum * > sha256sums.txt)
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: luci-app-manaray-apk
+          name: luci-app-manaray-ice
           path: dist/*
           if-no-files-found: error
