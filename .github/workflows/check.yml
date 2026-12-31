@@ -1,0 +1,43 @@
+name: Check
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - ice
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: |
+          set -euo pipefail
+          sh -n root/etc/init.d/manaray
+          sh -n root/etc/uci-defaults/40_luci-manaray
+          sh -n root/usr/libexec/manaray/tproxy.sh
+          sh -n root/usr/libexec/manaray/fw4-hook.sh
+          sh -n root/usr/libexec/manaray/dep_check.sh
+
+      - name: JSON syntax
+        run: |
+          set -euo pipefail
+          python3 -m json.tool root/usr/share/luci/menu.d/luci-app-manaray.json >/dev/null
+          python3 -m json.tool root/usr/share/rpcd/acl.d/luci-app-manaray.json >/dev/null
+
+      - name: JS syntax
+        run: |
+          set -euo pipefail
+          for f in htdocs/luci-static/resources/view/manaray/*.js; do
+            echo "check: $f"
+            node --check "$f"
+          done
