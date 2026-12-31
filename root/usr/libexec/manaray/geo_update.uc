@@ -12,16 +12,13 @@ const DEFAULT_ASSET_DIR = '/usr/share/xray';
 const MIN_VALID_BYTES = 1024;
 
 const URLS = {
-	'xray-rules-dat': {
-		geoip: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geoip.dat',
-		geosite: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geosite.dat'
-	},
 	'v2raya-dist': {
 		geoip: 'https://raw.githubusercontent.com/v2rayA/dist-v2ray-rules-dat/master/geoip.dat',
 		geosite: 'https://raw.githubusercontent.com/v2rayA/dist-v2ray-rules-dat/master/geosite.dat'
 	},
-	'domain-list-community': {
-		geosite: 'https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat'
+	'xray-rules-dat': {
+		geoip: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geoip.dat',
+		geosite: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geosite.dat'
 	}
 };
 
@@ -35,9 +32,9 @@ function resolve_asset_dir(cursor) {
 }
 
 function resolve_source(cursor) {
-	let src = lc(trim(str((cursor.get(NAME, 'rules', 'geo_source')) ?? 'xray-rules-dat')));
+	let src = lc(trim(str((cursor.get(NAME, 'rules', 'geo_source')) ?? 'v2raya-dist')));
 	if (!URLS[src])
-		return 'xray-rules-dat';
+		return 'v2raya-dist';
 	return src;
 }
 
@@ -45,14 +42,14 @@ function download_file(url, tmp_path) {
 	let cmds = [];
 	if (fs.stat('/usr/bin/curl')) {
 		push(cmds, sprintf(
-			'curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 -o %s %s',
+			'curl -fsSL --connect-timeout 10 --max-time 60 --retry 1 -o %s %s',
 			shell_quote(tmp_path),
 			shell_quote(url)
 		));
 	}
 	if (fs.stat('/bin/uclient-fetch') || fs.stat('/usr/bin/uclient-fetch')) {
 		push(cmds, sprintf(
-			'uclient-fetch -q -T 180 -O %s %s',
+			'uclient-fetch -q -T 60 -O %s %s',
 			shell_quote(tmp_path),
 			shell_quote(url)
 		));

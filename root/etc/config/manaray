@@ -17,7 +17,7 @@ config global 'global'
 
 config rules 'rules'
 	option mode 'bypass_cn'
-	option geo_source 'xray-rules-dat'
+	option geo_source 'v2raya-dist'
 	option geo_auto_update '0'
 	option geo_auto_interval 'weekly'
 	list direct_domain 'geosite:private'

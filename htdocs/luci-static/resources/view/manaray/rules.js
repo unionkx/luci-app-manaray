@@ -43,7 +43,7 @@ return view.extend({
 	render: function(data) {
 		var geoInfo = (data && data[1]) ? data[1] : {};
 		var currentSource = uci.get('manaray', 'rules', 'geo_source') || geoInfo.source || 'xray-rules-dat';
-		var supportsGeoIP = (currentSource !== 'domain-list-community');
+		var supportsGeoIP = true;
 
 		var m = new form.Map('manaray', _('分流规则'),
 			_('配置路由分流模式、自定义域名/IP 列表以及 GeoIP / GeoSite 规则数据更新。'));
@@ -62,7 +62,7 @@ return view.extend({
 		o.value('global', _('全局代理模式'));
 		o.default = 'bypass_cn';
 		o.rmempty = false;
-		o.description = _('GFWList 模式使用 geosite:gfw 规则；推荐 Geo 源选择 v2rayA dist-v2ray-rules-dat 并更新 GeoSite（该源提供 gfw 分类）。');
+		o.description = _('GFWList 模式使用 geosite:gfw 规则；默认 Geo 源 v2rayA dist-v2ray-rules-dat 提供 gfw 分类，请先更新 GeoSite。');
 
 		function addRuleListOption(name, label, placeholder) {
 			var opt = s.taboption('routing', form.TextValue, name, label);
@@ -90,11 +90,10 @@ return view.extend({
 		addRuleListOption('block_domain', _('拦截域名'), 'geosite:category-ads-all');
 
 		o = s.taboption('geo', form.ListValue, 'geo_source', _('更新源'),
-			_('Xray-rules-dat / v2rayA dist-v2ray-rules-dat 提供 GeoIP+GeoSite（含 gfw/geolocation-cn 等分类）；domain-list-community 仅提供 GeoSite（dlc.dat）。'));
-		o.value('xray-rules-dat', 'XTLS Xray-rules-dat（推荐）');
-		o.value('v2raya-dist', 'v2rayA dist-v2ray-rules-dat（GeoIP+GeoSite）');
-		o.value('domain-list-community', 'domain-list-community（仅 GeoSite）');
-		o.default = 'xray-rules-dat';
+			_('v2rayA dist-v2ray-rules-dat（默认，提供 GeoIP+GeoSite，含 gfw/geolocation-cn 等分类，推荐用于 GFWList 模式）；XTLS Xray-rules-dat 为备用源。'));
+		o.value('v2raya-dist', 'v2rayA dist-v2ray-rules-dat（推荐）');
+		o.value('xray-rules-dat', 'XTLS Xray-rules-dat（备用）');
+		o.default = 'v2raya-dist';
 		o.rmempty = false;
 
 		o = s.taboption('geo', form.Flag, 'geo_auto_update', _('启用自动更新'));
@@ -174,7 +173,7 @@ return view.extend({
 			var srcSelect = mapEl.querySelector('select[id*="geo_source"]');
 			if (srcSelect) {
 				var syncGeoIPBtn = function() {
-					ipBtn.disabled = (srcSelect.value === 'domain-list-community');
+					ipBtn.disabled = false;
 				};
 				srcSelect.addEventListener('change', syncGeoIPBtn);
 				syncGeoIPBtn();
