@@ -95,6 +95,14 @@ jobs:
           ls -la "${GITHUB_WORKSPACE}/dist/"
           PKG_FILE="$(ls -1 "${GITHUB_WORKSPACE}/dist/"${PKG_NAME}* 2>/dev/null | head -n 1 || true)"
           [ -n "${PKG_FILE}" ] || { echo "未找到编译产物"; exit 1; }
+          # append ice2 to artifact filename (APK internal version stays numeric)
+          case "${PKG_FILE}" in
+            *.apk) NEW_FILE="${PKG_FILE%.apk}-ice2.apk" ;;
+            *.ipk) NEW_FILE="${PKG_FILE%.ipk}-ice2.ipk" ;;
+            *) NEW_FILE="${PKG_FILE}-ice2" ;;
+          esac
+          mv -f "${PKG_FILE}" "${NEW_FILE}"
+          PKG_FILE="${NEW_FILE}"
           (cd "${GITHUB_WORKSPACE}/dist" && sha256sum * > sha256sums.txt)
           echo "pkg_file=$(basename "${PKG_FILE}")" >> "$GITHUB_OUTPUT"
 
