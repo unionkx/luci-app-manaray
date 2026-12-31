@@ -43,11 +43,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y curl rsync zstd fakeroot
 
+      - name: Cache OpenWrt SDK
+        id: cache-sdk
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/sdk
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-${{ env.SDK_ARCH_DIR }}-${{ env.SDK_TAR_NAME }}
+
       - name: Download OpenWrt SDK (for apk tool)
+        if: steps.cache-sdk.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           SDK_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
-          curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o /tmp/sdk.tar.zst "${SDK_URL}"
+          curl -fL --retry 3 --retry-delay 10 --connect-timeout 30 --max-time 1200 -o /tmp/sdk.tar.zst "${SDK_URL}"
           mkdir -p "${GITHUB_WORKSPACE}/sdk"
           tar --use-compress-program=zstd -xf /tmp/sdk.tar.zst -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
 
