@@ -16,6 +16,10 @@ const URLS = {
 		geoip: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geoip.dat',
 		geosite: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geosite.dat'
 	},
+	'v2raya-dist': {
+		geoip: 'https://github.com/v2rayA/dist-v2ray-rules-dat/releases/latest/download/geoip.dat',
+		geosite: 'https://github.com/v2rayA/dist-v2ray-rules-dat/releases/latest/download/geosite.dat'
+	},
 	'domain-list-community': {
 		geosite: 'https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat'
 	}
@@ -158,13 +162,14 @@ function main() {
 	if (!site_res.ok)
 		ok = false;
 
-	if (source === 'xray-rules-dat') {
+	let src_map = URLS[source] || {};
+	if (src_map.geoip) {
 		let ip_res = update_one('geoip', source, asset_dir);
 		push(msgs, ip_res.msg);
 		if (!ip_res.ok)
 			ok = false;
 	} else {
-		push(msgs, '跳过 geoip（domain-list-community 仅提供 geosite）');
+		push(msgs, `跳过 geoip（${source} 仅提供 geosite）`);
 	}
 
 	print(join(' ; ', msgs) + '\n');

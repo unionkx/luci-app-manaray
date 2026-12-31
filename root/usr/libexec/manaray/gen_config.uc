@@ -285,6 +285,24 @@ function build_dns(global_cfg, rules_cfg) {
 		return { servers: [ dns_foreign ] };
 	}
 
+	if (mode === 'gfw') {
+		return {
+			servers: [
+				{
+					address: dns_domestic,
+					port: 53,
+					domains: [ 'geosite:cn', 'geosite:private' ]
+				},
+				{
+					address: dns_foreign,
+					port: 53,
+					domains: [ 'geosite:gfw' ]
+				},
+				dns_foreign
+			]
+		};
+	}
+
 	return {
 		servers: [
 			{

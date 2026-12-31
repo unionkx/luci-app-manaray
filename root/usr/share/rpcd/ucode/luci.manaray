@@ -37,6 +37,7 @@ const ALLOWED_LOG_FILES = {
 
 const ALLOWED_GEO_SOURCES = {
 	'xray-rules-dat': true,
+	'v2raya-dist': true,
 	'domain-list-community': true
 };
 
@@ -493,7 +494,7 @@ const methods = {
 			return {
 				ok: true,
 				source: source,
-				supports_geoip: (source === 'xray-rules-dat'),
+				supports_geoip: (source !== 'domain-list-community'),
 				supports_geosite: true,
 				geoip: geo_file_info(`${asset_dir}/geoip.dat`),
 				geosite: geo_file_info(`${asset_dir}/geosite.dat`)

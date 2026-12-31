@@ -14,7 +14,7 @@
 - **概览**（`overview.js`）：服务状态、当前节点切换、代理端口/DNS/日志级别与分流模式入口。
 - **节点**（`nodes.js`）：`GridSection` 表格 + 弹窗标签页（协议参数 / 传输与安全），支持 VMess / VLESS / Trojan / Shadowsocks 与 TLS / REALITY。
 - **订阅**（`subscribe.js`）：支持 Base64 / 明文分享链接导入，按 `sub_id` 隔离更新与清空，不误删手动节点。
-- **分流规则**（`rules.js`）：`gfw` / `bypass_cn` / `global` 模式、自定义规则列表与 Geo 更新（`domain-list-community` 仅支持 GeoSite）。
+- **分流规则**（`rules.js`）：`gfw`（GFWList，基于 `geosite:gfw`）/ `bypass_cn` / `global` 模式、自定义规则列表与 Geo 更新；Geo 源支持 XTLS Xray-rules-dat、v2rayA dist-v2ray-rules-dat（GeoIP+GeoSite，含 gfw 分类）、domain-list-community（仅 GeoSite）。
 - **状态与日志**（`log.js`）：诊断摘要、已脱敏配置摘要、`gen.err`、`test.log` 与服务/Xray 日志查看、复制与连通性测试。
 
 ## 编译进官方 OpenWrt 25.12
