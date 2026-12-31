@@ -469,7 +469,11 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 	let ts = now_timestamp();
 	cursor.set(NAME, sub_id, 'node_count', string(imported));
 	cursor.set(NAME, sub_id, 'last_update', ts);
-	cursor.commit(NAME);
+	let committed = cursor.commit(NAME);
+	if (!committed) {
+		fs.rmdir(lock_dir);
+		return { ok: false, err: `订阅 ${sub_id} 节点已解析但 UCI 提交失败` };
+	}
 
 	system(sprintf('logger -t manaray-sub %s', shell_quote(`订阅 ${sub_id} 更新成功，导入 ${imported} 个节点`)));
 	fs.rmdir(lock_dir);

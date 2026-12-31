@@ -190,6 +190,8 @@ return view.extend({
 				return;
 			var fresh = self.renderStatusCard(st || {});
 			container.parentNode.replaceChild(fresh, container);
+		}).catch(function(err) {
+			/* keep last rendered status on transient RPC errors */
 		}).finally(function() {
 			pollBusy = false;
 		});

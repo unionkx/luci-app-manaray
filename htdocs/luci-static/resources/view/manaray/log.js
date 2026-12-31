@@ -96,6 +96,8 @@ return view.extend({
 			return callTailLog(key, currentLines).then(function(res) {
 				var text = (res && res.content) ? res.content : _('暂无日志输出');
 				preEl.textContent = text;
+			}).catch(function(err) {
+				preEl.textContent = _('日志加载失败：') + String(err && err.message || err);
 			});
 		}
 
@@ -163,6 +165,8 @@ return view.extend({
 							ui.addNotification(null, E('p', {},
 								(res && res.ok ? _('测试通过：') : _('测试失败：')) + ((res && res.message) || '')),
 								(res && res.ok) ? 'info' : 'danger');
+						}).catch(function(err) {
+							ui.addNotification(null, E('p', {}, _('测试失败：') + String(err && err.message || err)), 'danger');
 						});
 					}
 				}, _('测试连通性')),
@@ -174,6 +178,8 @@ return view.extend({
 								(res && res.ok) ? _('服务已重启') : _('重启失败：') + ((res && res.message) || '')),
 								(res && res.ok) ? 'info' : 'danger');
 							return loadLog(currentKey);
+						}).catch(function(err) {
+							ui.addNotification(null, E('p', {}, _('重启失败：') + String(err && err.message || err)), 'danger');
 						});
 					}
 				}, _('重启服务')),
@@ -187,6 +193,8 @@ return view.extend({
 								(res && res.ok) ? (res.message || _('已清理')) : (_('清理失败：') + ((res && res.message) || ''))),
 								(res && res.ok) ? 'info' : 'danger');
 							return loadLog(currentKey);
+						}).catch(function(err) {
+							ui.addNotification(null, E('p', {}, _('清理失败：') + String(err && err.message || err)), 'danger');
 						});
 					}
 				}, _('紧急清理')),

@@ -6,10 +6,11 @@ chmod 755 /var/etc/manaray 2>/dev/null || true
 chmod 755 /etc/init.d/manaray 2>/dev/null || true
 chmod 755 /usr/libexec/manaray/*.sh 2>/dev/null || true
 chmod 755 /usr/libexec/manaray/*.uc 2>/dev/null || true
+chmod 755 /etc/hotplug.d/firewall/99-manaray 2>/dev/null || true
 
-# 保持初始关闭状态，不自动启用或启动服务，避免干涉本机运行
-uci -q set manaray.global.enabled='0'
-uci -q set manaray.rules.geo_auto_update='0'
+# 仅在首次安装/缺省时保持关闭状态，不覆盖用户已有配置，避免升级时误改
+[ -z "$(uci -q get manaray.global.enabled)" ] && uci -q set manaray.global.enabled='0'
+[ -z "$(uci -q get manaray.rules.geo_auto_update)" ] && uci -q set manaray.rules.geo_auto_update='0'
 uci -q commit manaray 2>/dev/null || true
 
 rm -f /tmp/luci-indexcache*

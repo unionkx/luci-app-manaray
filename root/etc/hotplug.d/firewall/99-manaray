@@ -1,0 +1,4 @@
+#!/bin/sh
+[ "$ACTION" = "add" ] || exit 0
+[ -x /usr/libexec/manaray/fw4-hook.sh ] || exit 0
+/usr/libexec/manaray/fw4-hook.sh

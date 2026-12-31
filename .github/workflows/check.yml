@@ -27,6 +27,7 @@ jobs:
           sh -n root/usr/libexec/manaray/tproxy.sh
           sh -n root/usr/libexec/manaray/fw4-hook.sh
           sh -n root/usr/libexec/manaray/dep_check.sh
+          if [ -f root/etc/hotplug.d/firewall/99-manaray ]; then sh -n root/etc/hotplug.d/firewall/99-manaray; fi
 
       - name: JSON syntax
         run: |

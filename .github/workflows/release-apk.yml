@@ -152,6 +152,9 @@ jobs:
                     "package/${PKG_NAME}/root/etc/uci-defaults/40_luci-manaray" \
                     "package/${PKG_NAME}/root/usr/libexec/manaray/"*.sh \
                     "package/${PKG_NAME}/root/usr/libexec/manaray/"*.uc
+          if [ -f "package/${PKG_NAME}/root/etc/hotplug.d/firewall/99-manaray" ]; then
+            chmod 755 "package/${PKG_NAME}/root/etc/hotplug.d/firewall/99-manaray"
+          fi
 
       - name: Configure target and build tools/apk
         run: |
