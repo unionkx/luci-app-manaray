@@ -62,6 +62,7 @@ return view.extend({
 		o.value('global', _('全局代理模式'));
 		o.default = 'bypass_cn';
 		o.rmempty = false;
+		o.description = _('GFWList 模式使用 geosite:gfw 规则；推荐 Geo 源选择 v2rayA dist-v2ray-rules-dat 并更新 GeoSite（该源提供 gfw 分类）。');
 
 		function addRuleListOption(name, label, placeholder) {
 			var opt = s.taboption('routing', form.TextValue, name, label);
