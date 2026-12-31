@@ -61,7 +61,7 @@ jobs:
           ./scripts/feeds install -p luci luci-base
           # lucihttp 在 SDK 交叉编译时会尝试构建 lua/ucode 绑定并缺少头文件；本包不需要这些绑定
           if [ -f feeds/luci/contrib/package/lucihttp/Makefile ]; then
-            sed -i 's/BUILD_LUA=ON/BUILD_LUA=OFF/g; s/BUILD_UCODE=ON/BUILD_UCODE=OFF/g' feeds/luci/contrib/package/lucihttp/Makefile
+            sed -i 's/BUILD_LUA=ON/BUILD_LUA=OFF/g; s/BUILD_UCODE=ON/BUILD_UCODE=OFF/g; s/\(BUILD_LUA=$(if $(CONFIG_PACKAGE_liblucihttp-lua),\)ON,OFF/\1OFF,OFF/g; s/\(BUILD_UCODE=$(if $(CONFIG_PACKAGE_liblucihttp-ucode),\)ON,OFF/\1OFF,OFF/g' feeds/luci/contrib/package/lucihttp/Makefile
             echo "=== lucihttp Makefile lua/ucode flags ==="
             grep -n "BUILD_LUA\|BUILD_UCODE" feeds/luci/contrib/package/lucihttp/Makefile || true
           fi
@@ -85,17 +85,18 @@ jobs:
             echo "CONFIG_TARGET_x86_64_DEVICE_generic=y"
             echo "CONFIG_PACKAGE_${PKG_NAME}=m"
             echo "# CONFIG_PACKAGE_liblucihttp-lua is not set"
+            echo "# CONFIG_PACKAGE_liblucihttp-ucode is not set"
             echo "# CONFIG_PACKAGE_luci-lib-base is not set"
             echo "# CONFIG_PACKAGE_luci-lua-runtime is not set"
             echo "# CONFIG_PACKAGE_ucode-mod-lua is not set"
           } > .config
           make defconfig
-          for p in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_luci-lib-base CONFIG_PACKAGE_luci-lua-runtime CONFIG_PACKAGE_ucode-mod-lua; do
+          for p in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_liblucihttp-ucode CONFIG_PACKAGE_luci-lib-base CONFIG_PACKAGE_luci-lua-runtime CONFIG_PACKAGE_ucode-mod-lua; do
             sed -i "s/^${p}=.*/# ${p} is not set/" .config
             grep -q "^# ${p} is not set" .config || echo "# ${p} is not set" >> .config
           done
           make defconfig
-          for p in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_luci-lib-base CONFIG_PACKAGE_luci-lua-runtime CONFIG_PACKAGE_ucode-mod-lua; do
+          for p in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_liblucihttp-ucode CONFIG_PACKAGE_luci-lib-base CONFIG_PACKAGE_luci-lua-runtime CONFIG_PACKAGE_ucode-mod-lua; do
             sed -i "s/^${p}=.*/# ${p} is not set/" .config
             grep -q "^# ${p} is not set" .config || echo "# ${p} is not set" >> .config
           done
