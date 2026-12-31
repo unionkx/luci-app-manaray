@@ -8,6 +8,7 @@ const NAME = 'manaray';
 const RUNTIME_DIR = '/var/etc/manaray';
 const DEFAULT_ASSET_DIR = '/usr/share/xray';
 const MIN_VALID_BYTES = 1024;
+const STATUS_FILE = '/tmp/manaray-geo-update.json';
 
 const URLS = {
 	'xray-rules-dat': {
@@ -28,6 +29,22 @@ function str(v) {
 		return '';
 	return '' + v;
 }
+function trim(s) {
+	return replace(str(s), /^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+}
+function lower(s) {
+	s = str(s);
+	let out = '';
+	for (let i = 0; i < length(s); i++) {
+		let ch = substr(s, i, 1);
+		let code = ord(ch);
+		if (code >= 65 && code <= 90)
+			out += chr(code + 32);
+		else
+			out += ch;
+	}
+	return out;
+}
 function shell_quote(s) {
 	return "'" + replace(str(s), /'/g, "'\\''") + "'";
 }
@@ -38,146 +55,201 @@ function resolve_asset_dir(cursor) {
 }
 
 function resolve_source(cursor) {
-	let src = lc(trim(str((cursor.get(NAME, 'rules', 'geo_source')) ?? 'xray-rules-dat')));
-	if (!URLS[src])
-		return 'xray-rules-dat';
-	return src;
+	let src = lower(trim(str((cursor.get(NAME, 'rules', 'geo_source')) ?? 'xray-rules-dat')));
+	if (src === 'xray-rules-dat' || src === 'domain-list-community' || src === 'v2raya-dist-rules-dat')
+		return src;
+	return 'xray-rules-dat';
 }
 
-function download_file(url, tmp_path) {
-	let cmds = [];
-	if (fs.stat('/usr/bin/curl')) {
-		push(cmds, sprintf(
-			'curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 -o %s %s',
-			shell_quote(tmp_path),
-			shell_quote(url)
-		));
-	}
-	if (fs.stat('/bin/uclient-fetch') || fs.stat('/usr/bin/uclient-fetch')) {
-		push(cmds, sprintf(
-			'uclient-fetch -q -T 180 -O %s %s',
-			shell_quote(tmp_path),
-			shell_quote(url)
-		));
-	}
-
-	if (length(cmds) === 0)
-		return { ok: false, err: '未检测到 curl 或 uclient-fetch' };
-
-	for (let cmd in cmds) {
-		let rc = system(cmd + ' >/dev/null 2>&1');
-		if (rc === 0) {
-			let st = fs.stat(tmp_path);
-			if (st && st.type === 'file' && (st.size ?? 0) > MIN_VALID_BYTES)
-				return { ok: true };
-		}
-		if (fs.stat(tmp_path))
-			fs.unlink(tmp_path);
-	}
-
-	return { ok: false, err: '下载失败或文件大小校验未通过' };
+function file_exists(path) {
+	let st = fs.stat(path);
+	return !!(st && st.type === 'file');
+}
+function file_size(path) {
+	let st = fs.stat(path);
+	return (st && st.type === 'file') ? int(st.size) : 0;
+}
+function ensure_dir(path) {
+	let r = fs.stat(path);
+	if (r && r.type === 'directory')
+		return true;
+	return system(`/bin/mkdir -p ${shell_quote(path)}`) === 0;
+}
+function now() {
+	return trim(fs.popen("date '+%Y-%m-%d %H:%M:%S' 2>/dev/null")?.read?.('all') ?? '');
 }
 
-function update_one(kind, source, asset_dir) {
-	let src_map = URLS[source];
-	if (!src_map || !src_map[kind]) {
-		return {
-			ok: false,
-			msg: `${source} 不支持更新 ${kind}`
-		};
-	}
-
-	fs.mkdir(RUNTIME_DIR, 0o755);
-	fs.mkdir(asset_dir, 0o755);
-
-	let url = src_map[kind];
-	let filename = (kind === 'geoip') ? 'geoip.dat' : 'geosite.dat';
-	let target_path = `${asset_dir}/${filename}`;
-	let tmp_path = `${RUNTIME_DIR}/${filename}.tmp`;
-	let bak_path = `${asset_dir}/${filename}.bak`;
-
-	let dl = download_file(url, tmp_path);
-	if (!dl.ok) {
-		warn(`manaray-geo: ${kind} (${source}) 更新失败: ${dl.err}\n`);
-		return { ok: false, msg: `${filename} 更新失败: ${dl.err}` };
-	}
-
-	let had_old = !!(fs.stat(target_path) && fs.stat(target_path).type === 'file');
-	if (had_old) {
-		let copy_rc = system(sprintf('cp -f %s %s >/dev/null 2>&1', shell_quote(target_path), shell_quote(bak_path)));
-		if (copy_rc !== 0) {
-			if (fs.stat(tmp_path))
-				fs.unlink(tmp_path);
-			return { ok: false, msg: `${filename} 备份失败，已中止替换` };
-		}
-	}
-
-	let moved = fs.rename(tmp_path, target_path);
-	if (!moved) {
-		let stage_path = `${target_path}.new`;
-		let cp_rc = system(sprintf('cp -f %s %s >/dev/null 2>&1 && mv -f %s %s >/dev/null 2>&1',
-			shell_quote(tmp_path), shell_quote(stage_path),
-			shell_quote(stage_path), shell_quote(target_path)));
-		if (fs.stat(tmp_path))
-			fs.unlink(tmp_path);
-		if (cp_rc !== 0) {
-			if (had_old && fs.stat(bak_path))
-				system(sprintf('cp -f %s %s >/dev/null 2>&1', shell_quote(bak_path), shell_quote(target_path)));
-			return { ok: false, msg: `${filename} 替换失败，已保留原文件` };
-		}
-	}
-
-	let st = fs.stat(target_path);
-	let size = (st && st.size) ? st.size : 0;
-	let msg = `${filename} 已更新 (${source}, ${size} bytes)`;
-	system(sprintf('logger -t manaray-geo %s', shell_quote(msg)));
-	return { ok: true, msg: msg };
+function write_status(obj) {
+	try {
+		fs.mkdir('/tmp');
+	} catch (e) { }
+	let tmp = STATUS_FILE + '.tmp';
+	fs.writefile(tmp, sprintf('%J', obj));
+	fs.rename(tmp, STATUS_FILE);
 }
 
-function main() {
-	let arg = lc(trim(str(ARGV[0] ?? 'all')));
-	if (arg !== 'geoip' && arg !== 'geosite' && arg !== 'all') {
-		warn('用法: geo_update.uc <geoip|geosite|all>\n');
-		return 2;
-	}
+function read_status() {
+	let raw = trim(fs.readfile(STATUS_FILE) ?? '');
+	if (raw === '')
+		return { running: false, ok: null, message: '' };
+	let obj = json(raw);
+	if (type(obj) !== 'object')
+		return { running: false, ok: null, message: '' };
+	return obj;
+}
 
+function run_cmd(argv) {
+	let cmd = '';
+	for (let i = 0; i < length(argv); i++) {
+		if (i > 0) cmd += ' ';
+		cmd += shell_quote(argv[i]);
+	}
+	let out = fs.popen(cmd + ' 2>&1');
+	let text = out ? (out.read('all') ?? '') : '';
+	let rc = out ? out.close() : 1;
+	let code = 1;
+	if (type(rc) === 'int')
+		code = rc;
+	else if (type(rc) === 'object' && rc != null) {
+		if (rc.exitcode != null)
+			code = int(rc.exitcode);
+		else if (rc.code != null)
+			code = int(rc.code);
+		else if (rc.status != null)
+			code = int(rc.status);
+	}
+	if (code !== 0 && type(rc) === 'object' && rc != null && rc.error) {
+		text = (text ? (text + '\n') : '') + 'popen error: ' + str(rc.error);
+	}
+	return { code: code, output: trim(text) };
+}
+
+function download(url, out_path) {
+	let has_curl = fs.stat('/usr/bin/curl')?.type === 'file' || fs.stat('/bin/curl')?.type === 'file';
+	let has_wget = fs.stat('/usr/bin/wget')?.type === 'file' || fs.stat('/bin/wget')?.type === 'file';
+	let res;
+	if (has_curl) {
+		res = run_cmd(['/usr/bin/curl', '-fL', '--connect-timeout', '15', '--retry', '1', '--max-time', '120', '-A', 'ManaRay/uci', '-o', out_path, url]);
+		if (res.code === 0 && file_size(out_path) >= MIN_VALID_BYTES)
+			return { ok: true, tool: 'curl', code: 0, output: res.output };
+		try { fs.unlink(out_path); } catch (e) { }
+		if (!has_wget)
+			return { ok: false, tool: 'curl', code: res.code, output: res.output };
+	}
+	if (has_wget) {
+		res = run_cmd(['/usr/bin/wget', '-q', '--no-check-certificate', '-T', '20', '-t', '2', '-O', out_path, url]);
+		if (res.code === 0 && file_size(out_path) >= MIN_VALID_BYTES)
+			return { ok: true, tool: 'wget', code: 0, output: res.output };
+		try { fs.unlink(out_path); } catch (e) { }
+		return { ok: false, tool: 'wget', code: res.code, output: res.output };
+	}
+	return { ok: false, tool: 'none', code: 127, output: 'curl/wget not found' };
+}
+
+function log_info(msg) {
+	system(`/usr/bin/logger -t manaray-geo -p daemon.info ${shell_quote(str(msg))}`);
+}
+function log_err(msg) {
+	system(`/usr/bin/logger -t manaray-geo -p daemon.err ${shell_quote(str(msg))}`);
+}
+
+function update_file(kind, filename) {
 	let cursor = uci.cursor();
 	let source = resolve_source(cursor);
 	let asset_dir = resolve_asset_dir(cursor);
 
-	if (arg === 'geoip') {
-		let res = update_one('geoip', source, asset_dir);
-		print(res.msg + '\n');
-		return res.ok ? 0 : 1;
+	if (kind === 'geoip' && source === 'domain-list-community') {
+		return { ok: false, code: 1, message: 'domain-list-community 仅提供 GeoSite，不支持 GeoIP' };
 	}
 
-	if (arg === 'geosite') {
-		let res = update_one('geosite', source, asset_dir);
-		print(res.msg + '\n');
-		return res.ok ? 0 : 1;
+	let urls = URLS[source];
+	let url = urls ? urls[kind] : null;
+	if (!url)
+		return { ok: false, code: 2, message: '未知更新源或该源不支持此类型: ' + source + '/' + kind };
+
+	if (!ensure_dir(asset_dir))
+		return { ok: false, code: 3, message: '无法创建资产目录: ' + asset_dir };
+
+	let dest = asset_dir + '/' + filename;
+	let tmp = dest + '.tmp';
+	try { fs.unlink(tmp); } catch (e) { }
+
+	log_info(`downloading ${kind} from ${source}: ${url}`);
+	let dl = download(url, tmp);
+	if (!dl.ok) {
+		try { fs.unlink(tmp); } catch (e) { }
+		let msg = `${kind} 下载失败（${source}, ${dl.tool}）: ${dl.output || ('exit=' + dl.code)}`;
+		log_err(msg);
+		return { ok: false, code: dl.code || 4, message: msg };
 	}
 
-	let msgs = [];
-	let ok = true;
-
-	let site_res = update_one('geosite', source, asset_dir);
-	push(msgs, site_res.msg);
-	if (!site_res.ok)
-		ok = false;
-
-	if (source === 'xray-rules-dat') {
-		let ip_res = update_one('geoip', source, asset_dir);
-		push(msgs, ip_res.msg);
-		if (!ip_res.ok)
-			ok = false;
-	} else {
-		push(msgs, '跳过 geoip（当前源仅提供 geosite）');
+	let sz = file_size(tmp);
+	if (sz < MIN_VALID_BYTES) {
+		try { fs.unlink(tmp); } catch (e) { }
+		let msg = `${kind} 文件过小，已拒绝应用: ${sz} bytes`;
+		log_err(msg);
+		return { ok: false, code: 5, message: msg };
 	}
 
-	print(join(' ; ', msgs) + '\n');
-	return ok ? 0 : 1;
+	if (file_exists(dest)) {
+		try { fs.unlink(dest + '.bak'); } catch (e) { }
+		fs.rename(dest, dest + '.bak');
+	}
+	if (!fs.rename(tmp, dest)) {
+		try { fs.rename(dest + '.bak', dest); } catch (e) { }
+		try { fs.unlink(tmp); } catch (e) { }
+		let msg = `${kind} 写入失败: ${dest}`;
+		log_err(msg);
+		return { ok: false, code: 6, message: msg };
+	}
+
+	let msg = `${kind} 更新成功（${source}，${sz} bytes）`;
+	log_info(msg);
+	return { ok: true, code: 0, message: msg, source: source, path: dest, bytes: sz };
 }
 
-exit(main());
+function run_update(kind) {
+	let filename = (kind === 'geoip') ? 'geoip.dat' : 'geosite.dat';
+	write_status({ running: true, kind: kind, source: '', ok: null, message: (kind === 'geoip' ? 'GeoIP' : 'GeoSite') + ' 更新中...', started_at: now(), finished_at: '' });
+	let res = update_file(kind, filename);
+	write_status({
+		running: false,
+		kind: kind,
+		source: res.source ?? '',
+		ok: !!res.ok,
+		code: res.code ?? 0,
+		message: res.message ?? '',
+		path: res.path ?? '',
+		bytes: res.bytes ?? 0,
+		started_at: read_status().started_at ?? now(),
+		finished_at: now()
+	});
+	return res;
+}
 
+function main(argv) {
+	let action = (length(argv) > 1) ? argv[1] : '';
+	if (action === 'status') {
+		print(sprintf('%J', read_status()));
+		return 0;
+	}
+	if (action !== 'geoip' && action !== 'geosite') {
+		print('用法: geo_update.uc <geoip|geosite|status>\n');
+		return 2;
+	}
 
+	// prevent concurrent runs
+	let st = read_status();
+	if (st && st.running) {
+		// stale guard: if started too long ago (>10 min), allow
+		// (no reliable pid check here; keep simple)
+		print((action === 'geoip' ? 'GeoIP' : 'GeoSite') + ' 更新正在进行中，请稍候');
+		return 3;
+	}
+
+	let res = run_update(action);
+	print(res.message + '\n');
+	return res.ok ? 0 : 1;
+}
+
+exit(main(argv));

@@ -23,6 +23,44 @@ var callUpdateGeoSite = rpc.declare({
 	expect: {}
 });
 
+var callGeoUpdateStatus = rpc.declare({
+	object: 'luci.manaray',
+	method: 'geo_update_status',
+	expect: {}
+});
+
+function pollGeoUpdate(btn, label, done) {
+	var tries = 0;
+	var timer = window.setInterval(function() {
+		tries++;
+		callGeoUpdateStatus().then(function(st) {
+			if (st && st.running) {
+				if (tries > 150) {
+					window.clearInterval(timer);
+					btn.disabled = false;
+					btn.textContent = label;
+					ui.addNotification(null, E('p', {}, _('Geo 更新超时，请检查日志/网络后重试')), 'warning');
+				}
+				return;
+			}
+			window.clearInterval(timer);
+			btn.disabled = false;
+			btn.textContent = label;
+			if (st && st.ok)
+				ui.addNotification(null, E('p', {}, st.message || _('更新完成')), 'info');
+			else
+				ui.addNotification(null, E('p', {}, (st && st.message) || _('更新失败')), 'danger');
+			if (typeof done === 'function')
+				done(st || {});
+		}).catch(function(e) {
+			window.clearInterval(timer);
+			btn.disabled = false;
+			btn.textContent = label;
+			ui.addNotification(null, E('p', {}, _('查询更新状态失败：') + (e.message || e)), 'danger');
+		});
+	}, 2000);
+}
+
 return view.extend({
 	load: function() {
 		return Promise.all([
@@ -90,14 +128,23 @@ return view.extend({
 			'disabled': !supportsGeoIP,
 			'click': ui.createHandlerFn(this, function() {
 				ipBtn.disabled = true;
+				ipBtn.textContent = _('更新中...');
 				return callUpdateGeoIP().then(function(res) {
-					if (res && res.ok) {
-						ui.addNotification(null, E('p', {}, res.message || _('GeoIP 更新完成')), 'info');
-					} else {
-						ui.addNotification(null, E('p', {}, (res && res.message) || _('GeoIP 更新失败')), 'danger');
+					if (res && res.running) {
+						ui.addNotification(null, E('p', {}, res.message || _('GeoIP 更新已启动')), 'info');
+						pollGeoUpdate(ipBtn, _('更新 GeoIP'), function() { ipBtn.disabled = !supportsGeoIP; });
+						return;
 					}
-				}).finally(function() {
 					ipBtn.disabled = !supportsGeoIP;
+					ipBtn.textContent = _('更新 GeoIP');
+					if (res && res.ok)
+						ui.addNotification(null, E('p', {}, res.message || _('GeoIP 更新完成')), 'info');
+					else
+						ui.addNotification(null, E('p', {}, (res && res.message) || _('GeoIP 更新失败')), 'danger');
+				}).catch(function(e) {
+					ipBtn.disabled = !supportsGeoIP;
+					ipBtn.textContent = _('更新 GeoIP');
+					ui.addNotification(null, E('p', {}, _('GeoIP 更新失败：') + (e.message || e)), 'danger');
 				});
 			})
 		}, _('更新 GeoIP'));
@@ -106,14 +153,23 @@ return view.extend({
 			'class': 'btn cbi-button cbi-button-apply',
 			'click': ui.createHandlerFn(this, function() {
 				siteBtn.disabled = true;
+				siteBtn.textContent = _('更新中...');
 				return callUpdateGeoSite().then(function(res) {
-					if (res && res.ok) {
-						ui.addNotification(null, E('p', {}, res.message || _('GeoSite 更新完成')), 'info');
-					} else {
-						ui.addNotification(null, E('p', {}, (res && res.message) || _('GeoSite 更新失败')), 'danger');
+					if (res && res.running) {
+						ui.addNotification(null, E('p', {}, res.message || _('GeoSite 更新已启动')), 'info');
+						pollGeoUpdate(siteBtn, _('更新 GeoSite'));
+						return;
 					}
-				}).finally(function() {
 					siteBtn.disabled = false;
+					siteBtn.textContent = _('更新 GeoSite');
+					if (res && res.ok)
+						ui.addNotification(null, E('p', {}, res.message || _('GeoSite 更新完成')), 'info');
+					else
+						ui.addNotification(null, E('p', {}, (res && res.message) || _('GeoSite 更新失败')), 'danger');
+				}).catch(function(e) {
+					siteBtn.disabled = false;
+					siteBtn.textContent = _('更新 GeoSite');
+					ui.addNotification(null, E('p', {}, _('GeoSite 更新失败：') + (e.message || e)), 'danger');
 				});
 			})
 		}, _('更新 GeoSite'));

@@ -529,6 +529,28 @@ const methods = {
 		}
 	},
 
+	geo_update_status: {
+		call: function() {
+			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
+			if (raw === '')
+				return { ok: true, running: false, message: '' };
+			let obj = json(raw);
+			if (type(obj) !== 'object')
+				return { ok: true, running: false, message: '' };
+			if (obj.running) {
+				let chk = command(['sh', '-c', 'pgrep -f "/usr/libexec/manaray/geo_update.uc (geoip|geosite)" >/dev/null 2>&1']);
+				if ((chk?.code ?? 1) !== 0) {
+					obj.running = false;
+					obj.ok = false;
+					obj.message = obj.message || 'Geo 更新进程已退出，请重试';
+					obj.stale = true;
+				}
+			}
+			obj.ok_status = true;
+			return obj;
+		}
+	},
+
 	update_geoip: {
 		call: function() {
 			let cursor = uci.cursor();
@@ -543,13 +565,22 @@ const methods = {
 				};
 			}
 
-			let res = exec_capture(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geoip`);
+			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
+			let st = (raw !== '') ? json(raw) : null;
+			if (type(st) === 'object' && st && st.running) {
+				let chk = command(['sh', '-c', 'pgrep -f "/usr/libexec/manaray/geo_update.uc (geoip|geosite)" >/dev/null 2>&1']);
+				if ((chk?.code ?? 1) === 0)
+					return { ok: true, started: false, running: true, kind: st.kind ?? 'geoip', source: source, message: '已有 Geo 更新任务进行中，请稍候' };
+			}
+
+			system(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geoip >/tmp/manaray-geo-update.log 2>&1 &`);
 			return {
-				ok: (res.code === 0),
-				code: res.code,
+				ok: true,
+				started: true,
+				running: true,
 				kind: 'geoip',
 				source: source,
-				message: res.output !== '' ? res.output : (res.code === 0 ? 'GeoIP 更新完成' : 'GeoIP 更新失败')
+				message: 'GeoIP 更新已启动，请稍候...'
 			};
 		}
 	},
@@ -561,13 +592,22 @@ const methods = {
 			if (!ALLOWED_GEO_SOURCES[source])
 				source = 'xray-rules-dat';
 
-			let res = exec_capture(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geosite`);
+			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
+			let st = (raw !== '') ? json(raw) : null;
+			if (type(st) === 'object' && st && st.running) {
+				let chk = command(['sh', '-c', 'pgrep -f "/usr/libexec/manaray/geo_update.uc (geosite|geosite)" >/dev/null 2>&1']);
+				if ((chk?.code ?? 1) === 0)
+					return { ok: true, started: false, running: true, kind: st.kind ?? 'geosite', source: source, message: '已有 Geo 更新任务进行中，请稍候' };
+			}
+
+			system(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geosite >/tmp/manaray-geo-update.log 2>&1 &`);
 			return {
-				ok: (res.code === 0),
-				code: res.code,
+				ok: true,
+				started: true,
+				running: true,
 				kind: 'geosite',
 				source: source,
-				message: res.output !== '' ? res.output : (res.code === 0 ? 'GeoSite 更新完成' : 'GeoSite 更新失败')
+				message: 'GeoSite 更新已启动，请稍候...'
 			};
 		}
 	}
