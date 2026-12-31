@@ -143,7 +143,6 @@ return view.extend({
 
 		var updateAllBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-action',
-			'style': 'margin-bottom:10px',
 			'click': ui.createHandlerFn(this, function() {
 				updateAllBtn.disabled = true;
 				return callUpdateSubscribe('').then(function(res) {
@@ -172,8 +171,8 @@ return view.extend({
 				document.head.appendChild(cssLink);
 			}
 			return E('div', { 'class': 'manaray-subs-wrap manaray-view' }, [
-				E('div', { 'class': 'cbi-section' }, [ updateAllBtn ]),
-				mapEl
+				mapEl,
+				E('div', { 'class': 'cbi-page-actions', 'style': 'justify-content:flex-start;border-top:0;padding-top:0' }, [ updateAllBtn ])
 			]);
 		});
 	}

@@ -316,7 +316,7 @@ const methods = {
 	},
 
 	tail_log: {
-		args: { file: 'string', lines: 'number' },
+		args: { file: 'string', lines: 'string' },
 		call: function(req) {
 			let key = ALLOWED_LOG_FILES[lc(str(req?.args?.file ?? 'manaray'))];
 			if (!key)
@@ -354,7 +354,7 @@ const methods = {
 	},
 
 	logs: {
-		args: { lines: 'number' },
+		args: { lines: 'string' },
 		call: function(req) {
 			let lines = clamp_lines(req?.args?.lines);
 			let manaray_res = exec_capture(`logread -e manaray 2>/dev/null | tail -n ${lines}`);

@@ -66,7 +66,7 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			callStatus(),
-			callTailLog('manaray', 200)
+			callTailLog('manaray', '200')
 		]);
 	},
 
@@ -74,7 +74,7 @@ return view.extend({
 		var st = (data && data[0]) ? data[0] : {};
 		var initLog = (data && data[1]) ? (data[1].content || '') : '';
 		var currentKey = 'manaray';
-		var currentLines = 200;
+		var currentLines = '200';
 
 		var preEl = E('pre', {
 			'class': 'cbi-section manaray-log-pre'
@@ -116,7 +116,7 @@ return view.extend({
 			'class': 'cbi-input-select',
 			'style': 'width:auto',
 			'change': function() {
-				currentLines = Number(this.value || 200);
+				currentLines = String(this.value || '200');
 				loadLog(currentKey);
 			}
 		}, [
@@ -224,3 +224,4 @@ return view.extend({
 		]);
 	}
 });
+

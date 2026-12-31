@@ -434,7 +434,7 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 	}
 	if (!is_http_url(url)) {
 		fs.rmdir(lock_dir);
-		return { ok: false, err: `订阅 ${sub_id} 地址无效（仅允许 http/https）` };
+		return { ok: false, err: `订阅 ${sub_id} 地址无效或不允许（仅支持 http/https，且禁止 localhost/内网地址）` };
 	}
 
 	let fetched = fetch_subscription(url, sub_id);
@@ -539,5 +539,6 @@ function main() {
 }
 
 exit(main());
+
 
 
