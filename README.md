@@ -101,6 +101,19 @@ uci commit manaray
 /etc/init.d/manaray restart
 ```
 
+关闭插件开关（不启用）：
+
+```sh
+uci set manaray.global.enabled=0
+uci commit manaray
+```
+
+如需立即停止服务：
+
+```sh
+/etc/init.d/manaray stop
+```
+
 ## LuCI 使用
 
 - 浏览器打开 OpenWrt LuCI：`服务 -> ManaRay`
