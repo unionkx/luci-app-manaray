@@ -366,9 +366,11 @@ function main() {
 	];
 
 	if (proxy_mode === 'tproxy' || proxy_mode === 'redirect') {
+		let ipv6_proxy = str(g.ipv6_proxy ?? '0') == '1';
 		push(inbounds, {
 			tag: 'transparent-in',
 			port: tproxy_port,
+			listen: (proxy_mode === 'tproxy' && ipv6_proxy) ? '::' : '0.0.0.0',
 			protocol: 'dokodemo-door',
 			settings: {
 				network: (proxy_mode === 'tproxy') ? 'tcp,udp' : 'tcp',
