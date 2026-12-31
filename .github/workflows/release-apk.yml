@@ -71,25 +71,8 @@ jobs:
                     "package/${PKG_NAME}/root/usr/libexec/manaray/"*.sh \
                     "package/${PKG_NAME}/root/usr/libexec/manaray/"*.uc \
                     "package/${PKG_NAME}/root/usr/share/rpcd/ucode/luci.manaray"
-          # avoid lucihttp lua/ucode binding build (not needed for this pure LuCI app; missing headers in SDK)
-          for d in feeds/luci package/feeds/luci; do
-            [ -d "$d" ] || continue
-            while IFS= read -r f; do
-              [ -n "$f" ] || continue
-              sed -i 's/$(if $(CONFIG_PACKAGE_liblucihttp-lua),ON,OFF)/OFF/g' "$f" || true
-              sed -i 's/$(if $(CONFIG_PACKAGE_liblucihttp-ucode),ON,OFF)/OFF/g' "$f" || true
-              sed -i 's/-DBUILD_LUA:BOOL=ON/-DBUILD_LUA:BOOL=OFF/g;s/-DBUILD_LUA=ON/-DBUILD_LUA=OFF/g;s/BUILD_LUA=ON/BUILD_LUA=OFF/g' "$f" || true
-              sed -i 's/-DBUILD_UCODE:BOOL=ON/-DBUILD_UCODE:BOOL=OFF/g;s/-DBUILD_UCODE=ON/-DBUILD_UCODE=OFF/g;s/BUILD_UCODE=ON/BUILD_UCODE=OFF/g' "$f" || true
-            done < <(find "$d" -type f \( -name 'Makefile' -o -name '*.mk' -o -name 'CMakeLists.txt' \) -path '*lucihttp*' 2>/dev/null)
-          done
-          for f in feeds/luci/contrib/package/lucihttp/Makefile package/feeds/luci/lucihttp/Makefile; do
-            if [ -f "$f" ]; then
-              sed -i 's/+liblua//g;s/+libucode//g' "$f" || true
-              # prevent packaging lua/ucode bindings (cmake targets disabled above)
-              sed -i 's/^[[:space:]]*$(eval $(call BuildPackage,liblucihttp-lua))/# &/' "$f" || true
-              sed -i 's/^[[:space:]]*$(eval $(call BuildPackage,liblucihttp-ucode))/# &/' "$f" || true
-            fi
-          done
+          # Pure LuCI app (noarch, no C build): drop runtime deps during SDK compile to avoid building feed deps from source.
+          sed -i 's/^LUCI_DEPENDS:=.*/LUCI_DEPENDS:=/' "package/${PKG_NAME}/Makefile" 
       - name: Build APK
         run: |
           set -euo pipefail
@@ -99,20 +82,7 @@ jobs:
             echo "CONFIG_TARGET_x86_64=y"
             echo "CONFIG_TARGET_x86_64_DEVICE_generic=y"
             echo "CONFIG_PACKAGE_${PKG_NAME}=m"
-            echo "# CONFIG_PACKAGE_lucihttp-lua is not set"
-            echo "# CONFIG_PACKAGE_luci-lua-runtime is not set"
           } > .config
-          make defconfig
-          # prebuild lua/ucode headers so lucihttp bindings (if selected) can compile
-          make package/lua/compile V=s -j1 || true
-          make package/liblua/compile V=s -j1 || true
-          make package/ucode/compile V=s -j1 || true
-          make package/libucode/compile V=s -j1 || true
-          # ensure lua binding packages stay disabled after defconfig
-          for k in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_lucihttp-mod-lua CONFIG_PACKAGE_luci-lua-runtime CONFIG_PACKAGE_liblucihttp-ucode CONFIG_PACKAGE_lucihttp-mod-ucode; do
-            sed -i "s/^${k}=.*/# ${k} is not set/" .config || true
-            grep -q "^# ${k} is not set" .config || echo "# ${k} is not set" >> .config
-          done
           make defconfig
           make package/${PKG_NAME}/compile V=s -j1
 
