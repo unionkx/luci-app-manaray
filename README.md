@@ -8,7 +8,7 @@
 - **非侵入式**：不捆绑、不覆盖用户已有的 Xray 二进制或包管理器维护的 Geo 文件；默认 `enabled=0`，安装后不自动启用/不自动接管流量。
 - **单一事实源**：透明代理接管由 `global.proxy_mode`（`none` / `tproxy` / `redirect`）决定；`enabled=1` 时随服务启动一并生效。
 - **安全脱敏**：日志与 RPC 返回不回显 UUID、密码或订阅 URL；仓库禁止提交真实凭据。
-- **版本号规则**：`ice + yymmddhhmm`（示例：`ice2612310941`）。
+- **版本号规则**：`yymmddhhmm` + `ice`（示例：`2612311939ice`；按实际时间命名，Tag/Release 同名）。
 
 ## 核心页面
 
@@ -62,15 +62,49 @@ make defconfig
 make package/luci-app-manaray/compile V=s
 ```
 
-## 安装与自检
+## 安装与使用
+
+### 1) 安装（SSH）
+
+```sh
+apk update
+apk add --allow-untrusted /tmp/manaray.apk
+```
+
+> 若本地离线安装时出现远端 `packages.adb` 获取失败，可改用：
+> `apk add --allow-untrusted --no-network /tmp/manaray.apk`
+
+### 2) 自检
 
 ```sh
 /usr/libexec/manaray/dep_check.sh
-apk update
-apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
+```
+
+### 3) 开启插件开关
+
+```sh
+uci set manaray.global.enabled=1
+uci commit manaray
+```
+
+### 4) 开机自启（rc.d）
+
+```sh
 /etc/init.d/manaray enable
+```
+
+### 5) 立即启动
+
+```sh
 /etc/init.d/manaray restart
 ```
+
+### LuCI 页面操作（推荐日常使用）
+
+- 进入 **服务 → ManaRay**。
+- 在“概览”中勾选“启用服务”，配置节点/代理模式等后保存并应用。
+- 点击“启动服务 / 重启服务”即可生效。
+- 注意：LuCI 启动按钮会立即启动服务，但**不会自动设置开机自启**；首次安装后如需开机自启，请在 SSH 执行一次 `/etc/init.d/manaray enable`。
 
 ## 排障提示
 
