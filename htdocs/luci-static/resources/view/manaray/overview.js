@@ -304,7 +304,7 @@ return view.extend({
 
 		o = r.option(form.ListValue, 'mode', _('路由分流模式'));
 		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
-		o.value('gfw', _('GFWList 模式'));
+		o.value('gfw', _('GFWList 模式（按代理列表匹配，其余直连）'));
 		o.value('global', _('全局代理模式'));
 		o.default = 'bypass_cn';
 		o.rmempty = false;

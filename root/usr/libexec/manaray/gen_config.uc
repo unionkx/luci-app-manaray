@@ -263,7 +263,8 @@ function build_routing(rules_cfg) {
 		push(r, { type: 'field', ip: proxy_ip, outboundTag: 'proxy' });
 
 	if (mode === 'gfw') {
-		push(r, { type: 'field', domain: [ 'geosite:gfw' ], outboundTag: 'proxy' });
+		// GFW 模式：仅按用户配置的代理/直连/拦截规则匹配，其余默认直连。
+		// 不硬编码 geosite:gfw（v2fly geosite 可能不含该分类），避免 xray -test 失败。
 		push(r, { type: 'field', network: 'tcp,udp', outboundTag: 'direct' });
 	} else if (mode === 'bypass_cn') {
 		push(r, { type: 'field', domain: [ 'geosite:cn' ], outboundTag: 'direct' });
