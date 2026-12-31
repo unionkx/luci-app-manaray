@@ -43,11 +43,16 @@ return view.extend({
 			return E('span', { 'class': 'label' }, '-');
 		};
 
-		o = s.option(form.Value, 'remark', _('备注'));
+		s.tab('basic', _('基本信息'));
+		s.tab('protocol', _('协议参数'));
+		s.tab('transport', _('传输层'));
+		s.tab('security', _('TLS/REALITY 安全层'));
+
+		o = s.taboption('basic', form.Value, 'remark', _('备注'));
 		o.placeholder = _('例如：香港节点');
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'protocol', _('协议'));
+		o = s.taboption('basic', form.ListValue, 'protocol', _('协议'));
 		o.value('vmess', 'VMess');
 		o.value('vless', 'VLESS');
 		o.value('trojan', 'Trojan');
@@ -55,16 +60,16 @@ return view.extend({
 		o.default = 'vless';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'address', _('服务器地址'));
+		o = s.taboption('basic', form.Value, 'address', _('服务器地址'));
 		o.placeholder = 'example.com';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'port', _('端口'));
+		o = s.taboption('basic', form.Value, 'port', _('端口'));
 		o.datatype = 'port';
 		o.default = '443';
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'network', _('传输'));
+		o = s.taboption('basic', form.ListValue, 'network', _('传输'));
 		o.value('tcp', 'TCP');
 		o.value('ws', 'WS');
 		o.value('grpc', 'gRPC');
@@ -72,16 +77,12 @@ return view.extend({
 		o.default = 'tcp';
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'security', _('安全'));
+		o = s.taboption('basic', form.ListValue, 'security', _('安全'));
 		o.value('none', _('无'));
 		o.value('tls', 'TLS');
 		o.value('reality', 'REALITY');
 		o.default = 'tls';
 		o.rmempty = false;
-
-		s.tab('protocol', _('协议参数'));
-		s.tab('transport', _('传输层'));
-		s.tab('security', _('TLS/REALITY 安全层'));
 
 		o = s.taboption('protocol', form.Value, 'uuid', _('UUID（VMess / VLESS）'));
 		o.depends('protocol', 'vmess');

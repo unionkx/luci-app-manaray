@@ -61,7 +61,8 @@ jobs:
           chmod 755 "${PKGROOT}/etc/init.d/manaray" \
                     "${PKGROOT}/etc/uci-defaults/40_luci-manaray" \
                     "${PKGROOT}/usr/libexec/manaray/"*.sh \
-                    "${PKGROOT}/usr/libexec/manaray/"*.uc
+                    "${PKGROOT}/usr/libexec/manaray/"*.uc \
+                    "${PKGROOT}/usr/share/rpcd/ucode/manaray"
           if [ -f "${PKGROOT}/etc/hotplug.d/firewall/99-manaray" ]; then
             chmod 755 "${PKGROOT}/etc/hotplug.d/firewall/99-manaray"
           fi
