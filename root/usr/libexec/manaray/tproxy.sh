@@ -59,12 +59,14 @@ setup_tproxy() {
 	validate_cfg || return 1
 	ip rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" 2>/dev/null || true
 	ip rule add fwmark "$TPROXY_MARK" table "$ROUTE_TABLE"
-	ip route replace local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" 2>/dev/null || ip route add local 0.0.0.0/0 dev lo table "$ROUTE_TABLE"
+	ip route del local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" 2>/dev/null || true
+	ip route add local 0.0.0.0/0 dev lo table "$ROUTE_TABLE"
 
 	if [ "$IPV6_PROXY" = "1" ]; then
 		ip -6 rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" 2>/dev/null || true
 		ip -6 rule add fwmark "$TPROXY_MARK" table "$ROUTE_TABLE"
-		ip -6 route replace local ::/0 dev lo table "$ROUTE_TABLE" 2>/dev/null || ip -6 route add local ::/0 dev lo table "$ROUTE_TABLE"
+		ip -6 route del local ::/0 dev lo table "$ROUTE_TABLE" 2>/dev/null || true
+		ip -6 route add local ::/0 dev lo table "$ROUTE_TABLE"
 	fi
 
 	cat > "$NFT_FILE" <<EOF
@@ -105,6 +107,7 @@ EOF
 	cat >> "$NFT_FILE" <<EOF
 	}
 }
+EOF
 
 	nft -f "$NFT_FILE" || {
 		cleanup_rules
@@ -185,3 +188,5 @@ case "$1" in
 		exit 1
 		;;
 esac
+
+

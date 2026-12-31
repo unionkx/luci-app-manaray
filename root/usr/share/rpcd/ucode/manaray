@@ -108,19 +108,25 @@ function exec_capture(cmd) {
 }
 
 function find_xray_pid(xray_bin) {
-	if (xray_bin !== '') {
-		let res = exec_capture('pgrep -f ' + shell_quote(xray_bin) + ' 2>/dev/null | head -n 1');
-		if (res.code === 0 && res.output !== '') {
-			let pid = int(split(res.output, /\s+/)[0]);
-			if (pid > 0)
-				return pid;
-		}
-	}
-	let ps = exec_capture("ps | awk '/[x]ray run -c \\/var\\/etc\\/manaray\\/config\\.json/{print $1; exit}'");
+	// 优先按固定配置路径匹配，避免匹配到自身/包装进程
+	let ps = exec_capture("ps w 2>/dev/null | grep 'xray run -c /var/etc/manaray/config.json' | grep -v grep | awk '{print $1; exit}'");
 	if (ps.code === 0 && ps.output !== '') {
 		let pid = int(ps.output);
 		if (pid > 0)
 			return pid;
+	}
+	if (xray_bin !== '') {
+		let res = exec_capture('pidof ' + shell_quote(xray_bin) + ' 2>/dev/null');
+		if (res.code === 0 && res.output !== '') {
+			for (let tok in split(res.output, /\s+/)) {
+				let pid = int(tok);
+				if (pid <= 0)
+					continue;
+				let cmd = read_file_safe(`/proc/${pid}/cmdline`);
+				if (index(cmd, '/var/etc/manaray/config.json') >= 0)
+					return pid;
+			}
+		}
 	}
 	return 0;
 }
@@ -373,7 +379,7 @@ const methods = {
 			if (action === 'cleanup') {
 				exec_capture(`${shell_quote(INIT_SCRIPT)} stop`);
 				exec_capture('/usr/libexec/manaray/tproxy.sh stop');
-				exec_capture(`rm -f ${shell_quote(RUNTIME_DIR + '/config.json')} ${shell_quote(RUNTIME_DIR + '/config.json.tmp')} ${shell_quote(RUNTIME_DIR + '/config.json.bak')} ${shell_quote(RUNTIME_DIR + '/gen.err')} ${shell_quote(RUNTIME_DIR + '/test.log')} ${shell_quote(RUNTIME_DIR + '/rpc_cmd.out')}`);
+				exec_capture(`rm -f ${shell_quote(RUNTIME_DIR + '/config.json')} ${shell_quote(RUNTIME_DIR + '/config.json.tmp')} ${shell_quote(RUNTIME_DIR + '/config.tmp.json')} ${shell_quote(RUNTIME_DIR + '/config.json.bak')} ${shell_quote(RUNTIME_DIR + '/gen.err')} ${shell_quote(RUNTIME_DIR + '/test.log')} ${shell_quote(RUNTIME_DIR + '/rpc_cmd.out')}`);
 				return {
 					ok: true,
 					action: action,

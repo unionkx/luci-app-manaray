@@ -6,8 +6,17 @@ import * as uci from 'uci';
 
 const RUNTIME_DIR = '/var/etc/manaray';
 const CONFIG_PATH = `${RUNTIME_DIR}/config.json`;
-const TMP_CONFIG_PATH = `${RUNTIME_DIR}/config.json.tmp`;
+const TMP_CONFIG_PATH = `${RUNTIME_DIR}/config.tmp.json`;
 const GEN_ERR_PATH = `${RUNTIME_DIR}/gen.err`;
+
+function str(v) {
+	if (v == null)
+		return '';
+	return '' + v;
+}
+function shell_quote(s) {
+	return "'" + replace(str(s), /'/g, "'\\''") + "'";
+}
 
 function write_err(msg) {
 	fs.mkdir(RUNTIME_DIR, 0o755);
@@ -51,15 +60,6 @@ function to_list(val) {
 
 function is_valid_port(p) {
 	return (p >= 1 && p <= 65535);
-}
-
-function str(v) {
-	if (v == null)
-		return '';
-	return '' + v;
-}
-function shell_quote(s) {
-	return "'" + replace(str(s), /'/g, "'\\''") + "'";
 }
 
 function build_stream_settings(node, outbound_mark) {
