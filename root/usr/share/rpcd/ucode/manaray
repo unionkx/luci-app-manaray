@@ -421,7 +421,9 @@ const methods = {
 				let res = exec_capture(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update ${shell_quote(sub_id)}`);
 				if (res.code === 0)
 					trigger_reload_best_effort();
-				return normalize_sub_result(sub_id, res.code, res.output, cursor);
+				// sub_update.uc 会提交 UCI，重新读取以返回最新节点数/更新时间
+				let fresh = uci.cursor();
+				return normalize_sub_result(sub_id, res.code, res.output, fresh);
 			}
 
 			let res = exec_capture(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update-all`);
