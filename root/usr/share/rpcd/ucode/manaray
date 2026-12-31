@@ -388,6 +388,16 @@ const methods = {
 				};
 			}
 
+			let enabled = trim(str((uci.cursor().get(NAME, 'global', 'enabled')) ?? '0'));
+			if ((action === 'start' || action === 'restart') && enabled !== '1') {
+				return {
+					ok: false,
+					action: action,
+					code: 1,
+					message: '未启用 ManaRay（global.enabled=0）。请先在概览页勾选“启用服务”并保存应用，或执行 uci set manaray.global.enabled=1 && uci commit manaray'
+				};
+			}
+
 			let res = exec_capture(`${shell_quote(INIT_SCRIPT)} ${action}`);
 			return {
 				ok: (res.code === 0),
