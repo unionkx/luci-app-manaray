@@ -1,6 +1,8 @@
 #!/usr/bin/env ucode
 'use strict';
 
+function str(v) { return (v == null) ? '' : '' + v; }
+
 import * as fs from 'fs';
 import * as uci from 'uci';
 
@@ -20,16 +22,16 @@ const URLS = {
 };
 
 function shell_quote(s) {
-	return "'" + replace(string(s), /'/g, "'\\''") + "'";
+	return "'" + replace(str(s), /'/g, "'\\''") + "'";
 }
 
 function resolve_asset_dir(cursor) {
-	let dir = trim(string((cursor.get(NAME, 'global', 'asset_dir')) ?? DEFAULT_ASSET_DIR));
+	let dir = trim(str((cursor.get(NAME, 'global', 'asset_dir')) ?? DEFAULT_ASSET_DIR));
 	return dir !== '' ? dir : DEFAULT_ASSET_DIR;
 }
 
 function resolve_source(cursor) {
-	let src = lc(trim(string((cursor.get(NAME, 'rules', 'geo_source')) ?? 'xray-rules-dat')));
+	let src = lc(trim(str((cursor.get(NAME, 'rules', 'geo_source')) ?? 'xray-rules-dat')));
 	if (!URLS[src])
 		return 'xray-rules-dat';
 	return src;
@@ -126,7 +128,7 @@ function update_one(kind, source, asset_dir) {
 }
 
 function main() {
-	let arg = lc(trim(string(ARGV[0] ?? 'all')));
+	let arg = lc(trim(str(ARGV[0] ?? 'all')));
 	if (arg !== 'geoip' && arg !== 'geosite' && arg !== 'all') {
 		warn('用法: geo_update.uc <geoip|geosite|all>\n');
 		return 2;

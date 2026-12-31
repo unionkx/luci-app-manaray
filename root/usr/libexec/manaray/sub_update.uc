@@ -1,6 +1,8 @@
 #!/usr/bin/env ucode
 'use strict';
 
+function str(v) { return (v == null) ? '' : '' + v; }
+
 import * as fs from 'fs';
 import * as uci from 'uci';
 
@@ -18,7 +20,7 @@ const B64_MAP = {
 };
 
 function shell_quote(s) {
-	return "'" + replace(string(s), /'/g, "'\\''") + "'";
+	return "'" + replace(str(s), /'/g, "'\\''") + "'";
 }
 
 function is_valid_id(id) {
@@ -43,7 +45,7 @@ function is_http_url(url) {
 }
 
 function normalize_net(net) {
-	let n = lc(trim(string(net ?? 'tcp')));
+	let n = lc(trim(str(net ?? 'tcp')));
 	if (n === '' || n === 'raw')
 		return 'tcp';
 	if (n === 'ws' || n === 'grpc' || n === 'httpupgrade' || n === 'tcp')
@@ -52,7 +54,7 @@ function normalize_net(net) {
 }
 
 function normalize_sec(sec) {
-	let s = lc(trim(string(sec ?? 'none')));
+	let s = lc(trim(str(sec ?? 'none')));
 	if (s === '' || s === 'none')
 		return 'none';
 	if (s === 'tls' || s === 'xtls')
@@ -63,7 +65,7 @@ function normalize_sec(sec) {
 }
 
 function base64_decode(input) {
-	let s = replace(trim(string(input ?? '')), /[\r\n\s]+/g, '');
+	let s = replace(trim(str(input ?? '')), /[\r\n\s]+/g, '');
 	if (s === '')
 		return '';
 	s = replace(replace(s, /-/g, '+'), /_/g, '/');
@@ -96,7 +98,7 @@ function base64_decode(input) {
 }
 
 function url_decode(s) {
-	let raw = replace(string(s ?? ''), /\+/g, ' ');
+	let raw = replace(str(s ?? ''), /\+/g, ' ');
 	let out = '';
 	let i = 0;
 	let n = length(raw);
@@ -149,7 +151,7 @@ function split_uri(uri) {
 }
 
 function parse_host_port(hostport) {
-	let s = trim(string(hostport ?? ''));
+	let s = trim(str(hostport ?? ''));
 	if (s === '')
 		return null;
 	let host = '';
@@ -171,7 +173,7 @@ function parse_host_port(hostport) {
 	let port = int(port_str);
 	if (host === '' || port < 1 || port > 65535)
 		return null;
-	return { address: host, port: string(port) };
+	return { address: host, port: str(port) };
 }
 
 function parse_vmess(line) {
@@ -188,33 +190,33 @@ function parse_vmess(line) {
 	if (type(obj) !== 'object')
 		return null;
 
-	let addr = trim(string(obj.add ?? ''));
+	let addr = trim(str(obj.add ?? ''));
 	let port = int(obj.port ?? 0);
-	let uuid = trim(string(obj.id ?? ''));
+	let uuid = trim(str(obj.id ?? ''));
 	if (addr === '' || port < 1 || port > 65535 || uuid === '')
 		return null;
 
 	let net = normalize_net(obj.net);
-	let sec = (lc(string(obj.tls ?? '')) === 'tls') ? 'tls' : 'none';
-	let host = trim(string(obj.host ?? ''));
-	let path = trim(string(obj.path ?? '/'));
+	let sec = (lc(str(obj.tls ?? '')) === 'tls') ? 'tls' : 'none';
+	let host = trim(str(obj.host ?? ''));
+	let path = trim(str(obj.path ?? '/'));
 	if (path === '')
 		path = '/';
 
 	return {
-		remark: trim(string(obj.ps ?? '')) || `${addr}:${port}`,
+		remark: trim(str(obj.ps ?? '')) || `${addr}:${port}`,
 		protocol: 'vmess',
 		address: addr,
-		port: string(port),
+		port: str(port),
 		uuid: uuid,
-		alter_id: string(int(obj.aid ?? 0)),
-		security_method: trim(string(obj.scy ?? 'auto')) || 'auto',
+		alter_id: str(int(obj.aid ?? 0)),
+		security_method: trim(str(obj.scy ?? 'auto')) || 'auto',
 		network: net,
 		security: sec,
 		ws_path: (net === 'ws' || net === 'httpupgrade') ? path : '/',
 		ws_host: (net === 'ws' || net === 'httpupgrade') ? host : '',
 		grpc_service_name: (net === 'grpc') ? path : '',
-		tls_sni: trim(string(obj.sni ?? host ?? addr)),
+		tls_sni: trim(str(obj.sni ?? host ?? addr)),
 		tls_fp: '',
 		tls_alpn: '',
 		tls_insecure: '0'
@@ -319,7 +321,7 @@ function parse_ss(line) {
 }
 
 function parse_nodes(raw_text) {
-	let text = trim(string(raw_text ?? ''));
+	let text = trim(str(raw_text ?? ''));
 	if (text === '')
 		return [];
 
@@ -401,7 +403,7 @@ function now_timestamp() {
 
 function update_one_sub(cursor, sub_id, sub_cfg) {
 	fs.mkdir(RUNTIME_DIR, 0o755);
-	let safe_id = replace(string(sub_id), /[^A-Za-z0-9_-]/g, '_');
+	let safe_id = replace(str(sub_id), /[^A-Za-z0-9_-]/g, '_');
 	if (safe_id === '') safe_id = 'default';
 	let lock_dir = `${RUNTIME_DIR}/sub_lock_${safe_id}`;
 	let locked = false;
@@ -423,8 +425,8 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 	if (!locked)
 		return { ok: false, err: `订阅 ${sub_id} 正在更新中，请稍后重试` };
 
-	let enabled = string(sub_cfg.enabled ?? '1');
-	let url = trim(string(sub_cfg.url ?? ''));
+	let enabled = str(sub_cfg.enabled ?? '1');
+	let url = trim(str(sub_cfg.url ?? ''));
 	if (enabled === '0') {
 		fs.rmdir(lock_dir);
 		return { ok: false, err: `订阅 ${sub_id} 已禁用` };
@@ -462,14 +464,14 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 		cursor.set(NAME, sec_name, 'sub_id', sub_id);
 		cursor.set(NAME, sec_name, 'source', 'subscribe');
 		for (let k, v in node) {
-			if (v != null && string(v) !== '')
-				cursor.set(NAME, sec_name, k, string(v));
+			if (v != null && str(v) !== '')
+				cursor.set(NAME, sec_name, k, str(v));
 		}
 		imported++;
 	}
 
 	let ts = now_timestamp();
-	cursor.set(NAME, sub_id, 'node_count', string(imported));
+	cursor.set(NAME, sub_id, 'node_count', str(imported));
 	cursor.set(NAME, sub_id, 'last_update', ts);
 	cursor.commit(NAME);
 
@@ -479,8 +481,8 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 }
 
 function main() {
-	let mode = lc(trim(string(ARGV[0] ?? '')));
-	let target_id = trim(string(ARGV[1] ?? ''));
+	let mode = lc(trim(str(ARGV[0] ?? '')));
+	let target_id = trim(str(ARGV[1] ?? ''));
 	let cursor = uci.cursor();
 
 	if (mode === 'update') {
@@ -505,7 +507,7 @@ function main() {
 	if (mode === 'update-all') {
 		let subs = [];
 		cursor.foreach(NAME, 'subscribe', function(s) {
-			if (s['.name'] && string(s.enabled ?? '1') !== '0')
+			if (s['.name'] && str(s.enabled ?? '1') !== '0')
 				push(subs, { id: s['.name'], cfg: s });
 		});
 
