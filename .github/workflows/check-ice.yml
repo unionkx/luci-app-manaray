@@ -1,10 +1,7 @@
-name: Check
-
+name: Check ice
 on:
   push:
     branches:
-      - main
-      - master
       - ice
   pull_request:
   workflow_dispatch:
@@ -49,3 +46,5 @@ jobs:
           ver=$(sed -n 's/^PKG_VERSION:=//p' Makefile | head -n1)
           echo "PKG_VERSION=$ver"
           echo "$ver" | grep -Eq '^ice[0-9]{10}$'
+
+

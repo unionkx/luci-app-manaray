@@ -1,14 +1,5 @@
-name: Build APK
-
+name: Build APK ice
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - 'v*'
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       publish_release:
@@ -133,7 +124,7 @@ jobs:
     name: Publish GitHub Release
     needs: build-apk
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
     permissions:
       contents: write
     steps:
@@ -148,9 +139,7 @@ jobs:
           INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            echo "name=${GITHUB_REF_NAME}" >> "${GITHUB_OUTPUT}"
-          elif [[ -n "${INPUT_RELEASE_TAG}" ]]; then
+          if [[ -n "${INPUT_RELEASE_TAG}" ]]; then
             echo "name=${INPUT_RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
           else
             echo "手动发布 Release 时请填写 release_tag"; exit 1
@@ -165,3 +154,4 @@ jobs:
           files: |
             dist/*.apk
             dist/sha256sums.txt
+
