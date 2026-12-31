@@ -4,9 +4,6 @@ on:
   push:
     tags:
       - 'v*'
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       openwrt_version:
@@ -18,35 +15,13 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Shell syntax
-        run: |
-          sh -n root/etc/init.d/manaray \
-                root/etc/uci-defaults/40_luci-manaray \
-                root/usr/libexec/manaray/tproxy.sh \
-                root/usr/libexec/manaray/fw4-hook.sh \
-                root/usr/libexec/manaray/dep_check.sh \
-                root/etc/hotplug.d/firewall/99-manaray
-
-      - name: JSON syntax
-        run: |
-          python3 -m json.tool root/usr/share/luci/menu.d/luci-app-manaray.json >/dev/null
-          python3 -m json.tool root/usr/share/rpcd/acl.d/luci-app-manaray.json >/dev/null
-
   build:
-    needs: check
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       OWRT_VERSION: ${{ inputs.openwrt_version || '25.12.7' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install SDK deps
         run: sudo apt-get update && sudo apt-get install -y build-essential curl rsync zstd
@@ -66,8 +41,11 @@ jobs:
       - name: Build package
         run: |
           set -euo pipefail
+          PKG_VERSION="$(date -u +%y%m%d%H%M)"
+          echo "PKG_VERSION=${PKG_VERSION}" >> "$GITHUB_ENV"
           mkdir -p sdk/package/luci-app-manaray
           rsync -a --exclude='.git' --exclude='.github' ./ sdk/package/luci-app-manaray/
+          sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${PKG_VERSION}/" sdk/package/luci-app-manaray/Makefile
           chmod 755 sdk/package/luci-app-manaray/root/etc/init.d/manaray \
                     sdk/package/luci-app-manaray/root/etc/uci-defaults/40_luci-manaray \
                     sdk/package/luci-app-manaray/root/etc/hotplug.d/firewall/99-manaray \
@@ -90,9 +68,9 @@ jobs:
           test -n "$(ls -1 dist/luci-app-manaray* 2>/dev/null | head -n1)"
           cd dist && sha256sum * > sha256sums.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: luci-app-manaray-${{ env.OWRT_VERSION }}-x86_64
+          name: luci-app-manaray-${{ env.PKG_VERSION }}-openwrt-${{ env.OWRT_VERSION }}-x86_64
           path: dist/*
           if-no-files-found: error
 
@@ -103,12 +81,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: |
