@@ -57,7 +57,8 @@ jobs:
           cd "${GITHUB_WORKSPACE}/sdk"
           ./scripts/feeds update luci
           ./scripts/feeds install -p luci luci-base
-          sed -i 's/-DBUILD_LUA=ON/-DBUILD_LUA=OFF/' feeds/luci/contrib/package/lucihttp/Makefile || true
+          # avoid lucihttp lua binding build (needs lua.h staging not present in SDK-only flow)
+          find feeds/luci -type f \( -name 'Makefile' -o -name 'CMakeLists.txt' \) -path '*lucihttp*' -print0 | xargs -0 sed -i 's/BUILD_LUA=ON/BUILD_LUA=OFF/g;s/BUILD_LUA:=ON/BUILD_LUA:=OFF/g' || true
           mkdir -p package/${PKG_NAME}
           rsync -a --exclude='.git' --exclude='.github' "${GITHUB_WORKSPACE}/pkg-src/" "package/${PKG_NAME}/"
           chmod 755 "package/${PKG_NAME}/root/etc/init.d/manaray" \
