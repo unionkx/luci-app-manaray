@@ -99,8 +99,9 @@ return view.extend({
 			})
 		}, _('重启服务'));
 
+		var isRunning = !!((st && st.enabled) || running);
 		var toggleBtn = E('button', {
-			'class': 'btn cbi-button',
+			'class': 'btn cbi-button ' + (isRunning ? 'cbi-button-negative' : 'cbi-button-positive'),
 			'click': ui.createHandlerFn(this, function() {
 				var enabled = !!(st && st.enabled);
 				var action = (enabled || running) ? 'stop' : 'start';
@@ -184,7 +185,7 @@ return view.extend({
 			),
 			E('h3', {}, _('服务状态')),
 			E('table', { 'class': 'table' }, rows),
-			E('div', { 'class': 'cbi-page-actions', 'style': 'justify-content:flex-start;border-top:0;margin-top:8px;padding-top:0' }, [
+			E('div', { 'class': 'cbi-page-actions manaray-status-actions', 'style': 'border-top:0;padding-top:0' }, [
 				testBtn,
 				restartBtn,
 				toggleBtn
@@ -305,17 +306,6 @@ return view.extend({
 		}, 5);
 
 		return m.render().then(function(mapEl) {
-			var cssLink = document.querySelector('link[data-manaray-css="1"]');
-		if (!cssLink) {
-			cssLink = E('link', {
-				'rel': 'stylesheet',
-				'href': L.resource('manaray/common.css'),
-				'data-manaray-css': '1'
-			});
-			document.head.appendChild(cssLink);
-		}
-			return Promise.resolve(mapEl);
-		}).then(function(mapEl) {
 			var card = self.renderStatusCard(st);
 			return E('div', { 'class': 'manaray-view' }, [
 				card,

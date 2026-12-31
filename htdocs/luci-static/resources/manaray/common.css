@@ -1,48 +1,20 @@
-/* ManaRay 局部样式：仅保留组件排版与语义徽标，颜色全部沿用 Bootstrap 主题变量 */
-.manaray-view .cbi-section + .cbi-section {
-	margin-top: 12px;
+.manaray-view .cbi-section {
+	margin-bottom: 1em;
 }
 
-.manaray-view .label {
-	display: inline-block;
-	padding: 2px 8px;
-	border-radius: 3px;
-	font-size: 12px;
-	font-weight: 600;
-	line-height: 1.4;
-}
-
-/* .label.success 由 luci-theme-bootstrap 原生提供，此处仅补齐 Bootstrap 未定义的 danger 语义 */
-.manaray-view .label.danger {
-	background-color: var(--error-color-high);
-	color: var(--on-error-color);
-}
-
-.manaray-view .manaray-log-pre {
-	font-family: var(--font-mono);
+.manaray-log-pre {
+	max-height: 520px;
+	overflow: auto;
 	white-space: pre-wrap;
 	word-break: break-word;
-	max-height: 420px;
-	overflow: auto;
-	padding: 12px;
-	background-color: var(--background-color-low);
-	border: 1px solid var(--border-color-medium);
-	color: var(--text-color-high);
-	border-radius: 3px;
+	padding: 10px 12px;
+	font-size: 12px;
+	line-height: 1.5;
 }
 
-.manaray-nodes-wrap .cbi-section-table .btn + .btn,
-.manaray-subs-wrap .cbi-section-table .btn + .btn {
-	margin-left: 4px;
-}
-
-.manaray-view .cbi-section-table {
-	table-layout: fixed;
-	width: 100%;
-}
-
-.manaray-view .cbi-section-table td,
-.manaray-view .cbi-section-table th {
-	overflow-wrap: anywhere;
-	word-break: break-word;
+.manaray-status-actions {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	align-items: center;
 }
