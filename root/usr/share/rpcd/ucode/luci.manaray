@@ -16,7 +16,6 @@ const INIT_SCRIPT = '/etc/init.d/manaray';
 const SUB_SCRIPT = '/usr/libexec/manaray/sub_update.uc';
 const GEO_SCRIPT = '/usr/libexec/manaray/geo_update.uc';
 const GEO_STATUS_FILE = `${RUNTIME_DIR}/geo_update.status.json`;
-const GEO_STATUS_TMP = `${RUNTIME_DIR}/geo_update.status.tmp.json`;
 const DEFAULT_XRAY_BIN = '/usr/bin/xray';
 const DEFAULT_ASSET_DIR = '/usr/share/xray';
 
@@ -193,25 +192,9 @@ function start_geo_update(kind) {
 	});
 
 	let cmd = sprintf(
-		'(/usr/bin/ucode %s %s >%s/geo_update.out 2>&1; rc=$?; msg=$(tail -n 1 %s/geo_update.out 2>/dev/null); ' +
-		'[ -z "$msg" ] && { [ "$rc" -eq 0 ] && msg="%s 更新完成" || msg="%s 更新失败"; }; ' +
-		'printf "{\"running\":false,\"ok\":%s,\"kind\":\"%s\",\"source\":\"%s\",\"code\":$rc,\"started_at\":%d,\"finished_at\":$(date +%%s),\"message\":\"" >> %s; ' +
-		'printf "%%s" "$msg" | sed "s/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g; s/\t/ /g" | tr "\n" " " >> %s; ' +
-		'printf "\"}\n" >> %s; mv -f %s %s) >/dev/null 2>&1 &',
+		'(/usr/bin/ucode %s %s >/dev/null 2>&1) >/dev/null 2>&1 &',
 		shell_quote(GEO_SCRIPT),
-		shell_quote(kind),
-		shell_quote(RUNTIME_DIR),
-		shell_quote(RUNTIME_DIR),
-		kind, kind,
-		'$( [ "$rc" -eq 0 ] && echo true || echo false )',
-		kind,
-		source,
-		started_at,
-		shell_quote(GEO_STATUS_TMP),
-		shell_quote(GEO_STATUS_TMP),
-		shell_quote(GEO_STATUS_TMP),
-		shell_quote(GEO_STATUS_TMP),
-		shell_quote(GEO_STATUS_FILE)
+		shell_quote(kind)
 	);
 
 	let rc = system(cmd);

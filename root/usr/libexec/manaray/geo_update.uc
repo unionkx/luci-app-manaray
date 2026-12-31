@@ -8,6 +8,8 @@ import * as uci from 'uci';
 
 const NAME = 'manaray';
 const RUNTIME_DIR = '/var/etc/manaray';
+const STATUS_FILE = `${RUNTIME_DIR}/geo_update.status.json`;
+const STATUS_TMP = `${RUNTIME_DIR}/geo_update.status.tmp.json`;
 const DEFAULT_ASSET_DIR = '/usr/share/xray';
 const MIN_VALID_BYTES = 1024;
 
@@ -32,6 +34,12 @@ function resolve_source(cursor) {
 	if (!URLS[src])
 		return 'v2raya-dist';
 	return src;
+}
+
+function write_status(obj) {
+	fs.mkdir(RUNTIME_DIR, 0o755);
+	fs.writefile(STATUS_TMP, sprintf('%.J\n', obj));
+	fs.rename(STATUS_TMP, STATUS_FILE);
 }
 
 function download_file(url, tmp_path) {
@@ -134,17 +142,42 @@ function main() {
 	let cursor = uci.cursor();
 	let source = resolve_source(cursor);
 	let asset_dir = resolve_asset_dir(cursor);
+	let started_at = time();
+
+	write_status({
+		running: true,
+		ok: false,
+		kind: arg,
+		source: source,
+		message: `${arg} 更新中...`,
+		code: 0,
+		started_at: started_at,
+		finished_at: 0
+	});
+
+	let finish = function(ok, msg) {
+		print(msg + '\n');
+		write_status({
+			running: false,
+			ok: ok,
+			kind: arg,
+			source: source,
+			message: msg,
+			code: ok ? 0 : 1,
+			started_at: started_at,
+			finished_at: time()
+		});
+		return ok ? 0 : 1;
+	};
 
 	if (arg === 'geoip') {
 		let res = update_one('geoip', source, asset_dir);
-		print(res.msg + '\n');
-		return res.ok ? 0 : 1;
+		return finish(res.ok, res.msg);
 	}
 
 	if (arg === 'geosite') {
 		let res = update_one('geosite', source, asset_dir);
-		print(res.msg + '\n');
-		return res.ok ? 0 : 1;
+		return finish(res.ok, res.msg);
 	}
 
 	let msgs = [];
@@ -165,8 +198,7 @@ function main() {
 		push(msgs, `跳过 geoip（${source} 仅提供 geosite）`);
 	}
 
-	print(join(' ; ', msgs) + '\n');
-	return ok ? 0 : 1;
+	return finish(ok, join(' ; ', msgs));
 }
 
 exit(main());
