@@ -68,8 +68,9 @@ return view.extend({
 		addRuleListOption('block_domain', _('拦截域名'), 'geosite:category-ads-all');
 
 		o = s.taboption('geo', form.ListValue, 'geo_source', _('更新源'),
-			_('domain-list-community 仅提供 GeoSite（dlc.dat），GeoIP 仍需使用 xray-rules-dat。'));
-		o.value('xray-rules-dat', 'Xray-rules-dat');
+			_('XTLS/Xray-rules-dat 与 v2rayA/dist-v2ray-rules-dat（Loyalsoldier）提供 GeoIP+GeoSite；domain-list-community 仅提供 GeoSite（dlc.dat）。'));
+		o.value('xray-rules-dat', 'Xray-rules-dat (XTLS)');
+		o.value('v2raya-dist-rules-dat', 'v2rayA/dist-v2ray-rules-dat (Loyalsoldier, 含 GFW)');
 		o.value('domain-list-community', 'domain-list-community（仅 GeoSite）');
 		o.default = 'xray-rules-dat';
 		o.rmempty = false;
