@@ -166,9 +166,6 @@ return view.extend({
 		}
 
 		return E('div', { 'class': 'cbi-section', 'id': 'manaray-status-section' }, [
-			E('div', { 'class': 'alert-message warning' },
-				_('使用 TPROXY 透明代理时，请在防火墙中关闭软件/硬件 Flow Offloading；REDIRECT 仅适用于 TCP，不承诺 UDP/IPv6。')
-			),
 			E('h3', {}, _('服务状态')),
 			E('table', { 'class': 'table' }, rows),
 			E('div', { 'class': 'cbi-page-actions', 'style': 'justify-content:flex-start;border-top:0;margin-top:8px;padding-top:0' }, [
@@ -202,7 +199,7 @@ return view.extend({
 		var self = this;
 
 		var m = new form.Map('manaray', _('ManaRay'),
-			_('用于 OpenWrt 25.12 的轻量 Xray 管理插件，基于 fw4/nftables 透明代理与分流规则。'));
+			_('用于 OpenWrt 25.12 的轻量 Xray 管理插件，基于 fw4/nftables 透明代理与分流规则。使用 TPROXY 透明代理时，请在防火墙中关闭软件/硬件 Flow Offloading；REDIRECT 仅适用于 TCP，不承诺 UDP/IPv6。'));
 
 		var s = m.section(form.NamedSection, 'global', 'global', _('基本设置'));
 		s.anonymous = true;
