@@ -441,13 +441,6 @@ const methods = {
 		}
 	},
 
-	update_sub: {
-		args: { sub_id: 'string' },
-		call: function(req) {
-			return methods.update_subscribe.call(req);
-		}
-	},
-
 	clear_sub_nodes: {
 		args: { sub_id: 'string' },
 		call: function(req) {
@@ -552,4 +545,6 @@ const methods = {
 	}
 };
 
-export default { 'luci.manaray': methods };
+methods.update_sub = methods.update_subscribe;
+
+return { 'luci.manaray': methods };
