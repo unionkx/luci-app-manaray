@@ -254,6 +254,9 @@ return view.extend({
 		o.default = '10809';
 		o.rmempty = false;
 		o.validate = function(section_id, value) {
+			var mode = this.section.formvalue(section_id, 'proxy_mode') || uci.get('manaray', section_id, 'proxy_mode') || 'tproxy';
+			if (mode === 'none')
+				return true;
 			var socks = this.section.formvalue(section_id, 'socks_port');
 			if (String(value) === String(socks))
 				return _('透明代理监听端口不能与 SOCKS5 端口相同');

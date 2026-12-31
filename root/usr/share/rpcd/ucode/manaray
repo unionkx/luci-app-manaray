@@ -97,11 +97,13 @@ function exec_capture(cmd) {
 }
 
 function find_xray_pid(xray_bin) {
-	let res = (xray_bin !== '') ? exec_capture('pgrep -f ' + shell_quote(xray_bin) + ' 2>/dev/null | head -n 1') : { code: 1, stdout: '' };
-	if (res.code === 0 && res.output !== '') {
-		let pid = int(split(res.output, /\s+/)[0]);
-		if (pid > 0)
-			return pid;
+	if (xray_bin !== '') {
+		let res = exec_capture('pgrep -f ' + shell_quote(xray_bin) + ' 2>/dev/null | head -n 1');
+		if (res.code === 0 && res.output !== '') {
+			let pid = int(split(res.output, /\s+/)[0]);
+			if (pid > 0)
+				return pid;
+		}
 	}
 	let ps = exec_capture("ps | awk '/[x]ray run -c \\/var\\/etc\\/manaray\\/config\\.json/{print $1; exit}'");
 	if (ps.code === 0 && ps.output !== '') {

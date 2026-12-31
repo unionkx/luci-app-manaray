@@ -321,14 +321,22 @@ function main() {
 	let loglevel = lc(g.loglevel ?? 'warning');
 	if (loglevel !== 'debug' && loglevel !== 'info' && loglevel !== 'warning' && loglevel !== 'error' && loglevel !== 'none')
 		loglevel = 'warning';
+	if (proxy_mode !== 'none' && proxy_mode !== 'tproxy' && proxy_mode !== 'redirect')
+		proxy_mode = 'tproxy';
 
-	if (!is_valid_port(socks_port) || !is_valid_port(tproxy_port)) {
-		write_err('SOCKS5 或透明代理端口配置无效');
+	if (!is_valid_port(socks_port)) {
+		write_err('SOCKS5 端口配置无效');
 		return 1;
 	}
-	if (socks_port == tproxy_port) {
-		write_err('SOCKS5 端口与透明代理端口不能相同');
-		return 1;
+	if (proxy_mode !== 'none') {
+		if (!is_valid_port(tproxy_port)) {
+			write_err('透明代理端口配置无效');
+			return 1;
+		}
+		if (socks_port == tproxy_port) {
+			write_err('SOCKS5 端口与透明代理端口不能相同');
+			return 1;
+		}
 	}
 
 	let proxy_res = build_proxy_outbound(node, outbound_mark);

@@ -51,6 +51,13 @@ start_service() {
 
 	if [ "$enabled" != "1" ]; then
 		logger -t "$NAME" "服务未启用 (enabled=0)，保持静默且不干涉本机运行"
+		# 确保禁用状态不残留定时任务与透明代理规则
+		mkdir -p "$RUNTIME_DIR"
+		touch "$CRON_FILE"
+		grep -v "$CRON_TAG" "$CRON_FILE" > "${RUNTIME_DIR}/crontab.tmp" 2>/dev/null || true
+		mv "${RUNTIME_DIR}/crontab.tmp" "$CRON_FILE"
+		/etc/init.d/cron reload >/dev/null 2>&1 || true
+		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
 		return 0
 	fi
 
