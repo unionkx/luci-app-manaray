@@ -1,4 +1,4 @@
-/* ManaRay 局部样式：仅保留组件排版与语义徽标，避免硬编码正文/背景色 */
+/* ManaRay 局部样式：仅保留组件排版与语义徽标，颜色全部沿用 Bootstrap 主题变量 */
 .manaray-view .cbi-section + .cbi-section {
 	margin-top: 12px;
 }
@@ -12,23 +12,23 @@
 	line-height: 1.4;
 }
 
-.manaray-view .label.success {
-	background-color: #2b8a3e;
-	color: #ffffff;
-}
-
+/* .label.success 由 luci-theme-bootstrap 原生提供，此处仅补齐 Bootstrap 未定义的 danger 语义 */
 .manaray-view .label.danger {
-	background-color: #c92a2a;
-	color: #ffffff;
+	background-color: var(--error-color-high);
+	color: var(--on-error-color);
 }
 
 .manaray-view .manaray-log-pre {
-	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+	font-family: var(--font-mono);
 	white-space: pre-wrap;
 	word-break: break-word;
 	max-height: 420px;
 	overflow: auto;
 	padding: 12px;
+	background-color: var(--background-color-low);
+	border: 1px solid var(--border-color-medium);
+	color: var(--text-color-high);
+	border-radius: 3px;
 }
 
 .manaray-nodes-wrap .cbi-section-table .btn + .btn,
