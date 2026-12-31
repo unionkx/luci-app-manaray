@@ -74,9 +74,10 @@ jobs:
           # avoid lucihttp lua binding build (needs lua.h staging not present in SDK-only flow)
           for d in feeds/luci package/feeds/luci; do
             [ -d "$d" ] || continue
-            find "$d" -type f \( -name 'Makefile' -o -name '*.mk' -o -name 'CMakeLists.txt' \) | grep lucihttp | while read -r f; do
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
               sed -i 's/-DBUILD_LUA:BOOL=ON/-DBUILD_LUA:BOOL=OFF/g;s/-DBUILD_LUA=ON/-DBUILD_LUA=OFF/g;s/BUILD_LUA=ON/BUILD_LUA=OFF/g' "$f" || true
-            done
+            done < <(find "$d" -type f \( -name 'Makefile' -o -name '*.mk' -o -name 'CMakeLists.txt' \) -path '*lucihttp*' 2>/dev/null)
           done
           for f in feeds/luci/contrib/package/lucihttp/Makefile package/feeds/luci/lucihttp/Makefile; do
             [ -f "$f" ] && sed -i 's/+liblua//g' "$f" || true
@@ -94,6 +95,9 @@ jobs:
             echo "# CONFIG_PACKAGE_luci-lua-runtime is not set"
           } > .config
           make defconfig
+          # prebuild lua headers so lucihttp-lua (if selected) can compile
+          make package/lua/compile V=s -j1 || true
+          make package/liblua/compile V=s -j1 || true
           # ensure lua binding packages stay disabled after defconfig
           for k in CONFIG_PACKAGE_liblucihttp-lua CONFIG_PACKAGE_lucihttp-mod-lua CONFIG_PACKAGE_luci-lua-runtime; do
             sed -i "s/^=.*/#  is not set/" .config || true
