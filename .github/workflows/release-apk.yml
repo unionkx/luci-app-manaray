@@ -72,7 +72,7 @@ jobs:
                     "package/${PKG_NAME}/root/usr/libexec/manaray/"*.uc \
                     "package/${PKG_NAME}/root/usr/share/rpcd/ucode/luci.manaray"
           # avoid lucihttp lua binding build (needs lua.h staging not present in SDK-only flow)
-          find feeds/luci -type f \( -name 'Makefile' -o -name 'CMakeLists.txt' \) -path '*lucihttp*' -print0 | xargs -0 sed -i 's/BUILD_LUA=ON/BUILD_LUA=OFF/g;s/BUILD_LUA:=ON/BUILD_LUA:=OFF/g' || true
+          find feeds/luci -type f -path '*lucihttp*' \( -name 'Makefile' -o -name '*.mk' -o -name 'CMakeLists.txt' \) -print0 | xargs -0 sed -i 's/-DBUILD_LUA=[^ \\"]*/-DBUILD_LUA=OFF/g;s/BUILD_LUA=ON/BUILD_LUA=OFF/g' || true
 
       - name: Build APK
         run: |
