@@ -367,10 +367,10 @@ const methods = {
 				return { ok: false, error: '非法的操作参数' };
 
 			let cursor = uci.cursor();
-			if (action == 'start' || action == 'restart' || action == 'reload') {
+			if (action == 'start' || action == 'restart' || action == 'reload' || action == 'enable') {
 				cursor.set(NAME, 'global', 'enabled', '1');
 				cursor.commit(NAME);
-			} else if (action == 'stop') {
+			} else if (action == 'stop' || action == 'disable') {
 				cursor.set(NAME, 'global', 'enabled', '0');
 				cursor.commit(NAME);
 			}
