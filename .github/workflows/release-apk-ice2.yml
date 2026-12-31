@@ -106,11 +106,7 @@ jobs:
 
           # build .apk (OpenWrt 25.12 / Alpine APK format)
           mkdir -p "${GITHUB_WORKSPACE}/pkg-scripts"
-          cat > "${GITHUB_WORKSPACE}/pkg-scripts/post-install" <<'POST'
-#!/bin/sh
-[ -f /etc/uci-defaults/40_luci-manaray ] && sh /etc/uci-defaults/40_luci-manaray
-exit 0
-POST
+          printf '%s\n' '#!/bin/sh' '[ -f /etc/uci-defaults/40_luci-manaray ] && sh /etc/uci-defaults/40_luci-manaray' 'exit 0' > "${GITHUB_WORKSPACE}/pkg-scripts/post-install"
           chmod 755 "${GITHUB_WORKSPACE}/pkg-scripts/post-install"
 
           fakeroot "$APK" mkpkg \
