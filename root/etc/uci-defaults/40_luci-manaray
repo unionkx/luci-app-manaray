@@ -7,6 +7,7 @@ chmod 755 /etc/init.d/manaray 2>/dev/null || true
 chmod 755 /usr/libexec/manaray/*.sh 2>/dev/null || true
 chmod 755 /usr/libexec/manaray/*.uc 2>/dev/null || true
 chmod 755 /etc/hotplug.d/firewall/99-manaray 2>/dev/null || true
+chmod 755 /usr/share/rpcd/ucode/manaray 2>/dev/null || true
 
 # 仅在首次安装/缺省时保持关闭状态，不覆盖用户已有配置，避免升级时误改
 [ -z "$(uci -q get manaray.global.enabled)" ] && uci -q set manaray.global.enabled='0'
