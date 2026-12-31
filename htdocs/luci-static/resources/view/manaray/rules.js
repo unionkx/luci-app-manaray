@@ -23,6 +23,12 @@ var callUpdateGeoSite = rpc.declare({
 	expect: {}
 });
 
+var callGeoUpdateStatus = rpc.declare({
+	object: 'luci.manaray',
+	method: 'geo_update_status',
+	expect: {}
+});
+
 function splitLines(val) {
 	if (Array.isArray(val))
 		return val;
@@ -104,36 +110,69 @@ return view.extend({
 		o.default = 'weekly';
 		o.depends('geo_auto_update', '1');
 
+		var statusText = E('span', { 'style': 'margin-left:8px;color:#666' }, '');
+
+		function setGeoBusy(busy, msg) {
+			ipBtn.disabled = busy;
+			siteBtn.disabled = busy;
+			statusText.textContent = msg || '';
+		}
+
+		function pollGeoStatus(deadline) {
+			return callGeoUpdateStatus().then(function(res) {
+				var st = (res && res.status) || {};
+				if (st.running) {
+					setGeoBusy(true, st.message || _('Geo 更新中...'));
+					if (Date.now() > deadline) {
+						setGeoBusy(false, _('更新仍在后台进行，请稍后点击“刷新本地状态”查看结果'));
+						return;
+					}
+					return new Promise(function(resolve) { window.setTimeout(resolve, 2000); }).then(function() {
+						return pollGeoStatus(deadline);
+					});
+				}
+
+				setGeoBusy(false, st.message || '');
+				if (st.kind) {
+					if (st.ok)
+						ui.addNotification(null, E('p', {}, st.message || _('Geo 更新完成')), 'info');
+					else if (st.message)
+						ui.addNotification(null, E('p', {}, st.message || _('Geo 更新失败')), 'danger');
+				}
+				return callCheckGeoUpdate().then(function(info) {
+					var src = (info && info.source) || currentSource;
+					if (info && info.geoip)
+						statusText.textContent = (statusText.textContent ? statusText.textContent + ' · ' : '') + _('GeoIP/GeoSite 状态已刷新');
+				}).catch(function() {});
+			}).catch(function(err) {
+				setGeoBusy(false, _('查询更新状态失败：') + (err && err.message ? err.message : String(err)));
+			});
+		}
+
+		function startGeoUpdate(kind) {
+			var fn = (kind === 'geoip') ? callUpdateGeoIP : callUpdateGeoSite;
+			setGeoBusy(true, (kind === 'geoip' ? _('GeoIP') : _('GeoSite')) + _(' 更新任务启动中...'));
+			return fn().then(function(res) {
+				if (res && (res.started || res.running || res.ok)) {
+					setGeoBusy(true, res.message || _('Geo 更新中...'));
+					return pollGeoStatus(Date.now() + 150000);
+				}
+				setGeoBusy(false, '');
+				ui.addNotification(null, E('p', {}, (res && res.message) || _('启动更新失败')), 'danger');
+			}).catch(function(err) {
+				setGeoBusy(false, '');
+				ui.addNotification(null, E('p', {}, _('启动更新失败：') + (err && err.message ? err.message : String(err))), 'danger');
+			});
+		}
+
 		var ipBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-apply',
-			'click': ui.createHandlerFn(this, function() {
-				ipBtn.disabled = true;
-				return callUpdateGeoIP().then(function(res) {
-					if (res && res.ok) {
-						ui.addNotification(null, E('p', {}, res.message || _('GeoIP 更新完成')), 'info');
-					} else {
-						ui.addNotification(null, E('p', {}, (res && res.message) || _('GeoIP 更新失败')), 'danger');
-					}
-				}).finally(function() {
-					ipBtn.disabled = false;
-				});
-			})
+			'click': ui.createHandlerFn(this, function() { return startGeoUpdate('geoip'); })
 		}, _('更新 GeoIP'));
 
 		var siteBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-apply',
-			'click': ui.createHandlerFn(this, function() {
-				siteBtn.disabled = true;
-				return callUpdateGeoSite().then(function(res) {
-					if (res && res.ok) {
-						ui.addNotification(null, E('p', {}, res.message || _('GeoSite 更新完成')), 'info');
-					} else {
-						ui.addNotification(null, E('p', {}, (res && res.message) || _('GeoSite 更新失败')), 'danger');
-					}
-				}).finally(function() {
-					siteBtn.disabled = false;
-				});
-			})
+			'click': ui.createHandlerFn(this, function() { return startGeoUpdate('geosite'); })
 		}, _('更新 GeoSite'));
 
 		var checkBtn = E('button', {
@@ -158,12 +197,18 @@ return view.extend({
 			E('h3', {}, _('Geo 操作与目录状态')),
 			E('p', { 'class': 'cbi-map-descr' },
 				_('目标目录：') + assetDir),
-			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
+			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, [
 				ipBtn,
 				siteBtn,
-				checkBtn
+				checkBtn,
+				statusText
 			])
 		]);
+
+		if (geoInfo && geoInfo.status && geoInfo.status.running) {
+			setGeoBusy(true, geoInfo.status.message || _('Geo 更新中...'));
+			pollGeoStatus(Date.now() + 150000);
+		}
 
 		return m.render().then(function(mapEl) {
 			var cssLink = document.querySelector('link[data-manaray-css="1"]');

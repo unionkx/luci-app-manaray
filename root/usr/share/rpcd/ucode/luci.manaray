@@ -15,6 +15,8 @@ const TPROXY_STATE_FILE = `${RUNTIME_DIR}/tproxy.state`;
 const INIT_SCRIPT = '/etc/init.d/manaray';
 const SUB_SCRIPT = '/usr/libexec/manaray/sub_update.uc';
 const GEO_SCRIPT = '/usr/libexec/manaray/geo_update.uc';
+const GEO_STATUS_FILE = `${RUNTIME_DIR}/geo_update.status.json`;
+const GEO_STATUS_TMP = `${RUNTIME_DIR}/geo_update.status.tmp.json`;
 const DEFAULT_XRAY_BIN = '/usr/bin/xray';
 const DEFAULT_ASSET_DIR = '/usr/share/xray';
 
@@ -141,6 +143,93 @@ function geo_file_info(path) {
 		size: st.size ?? 0,
 		mtime: st.mtime ?? 0
 	};
+}
+
+function read_geo_status() {
+	let raw = read_file_safe(GEO_STATUS_FILE);
+	if (raw === '')
+		return { running: false, ok: false, kind: '', source: '', message: '', started_at: 0, finished_at: 0 };
+	let obj = json(raw);
+	if (type(obj) !== 'object')
+		return { running: false, ok: false, kind: '', source: '', message: '状态文件损坏', started_at: 0, finished_at: 0 };
+	return {
+		running: !!obj.running,
+		ok: !!obj.ok,
+		kind: str(obj.kind ?? ''),
+		source: str(obj.source ?? ''),
+		message: str(obj.message ?? ''),
+		code: int(obj.code ?? 0),
+		started_at: int(obj.started_at ?? 0),
+		finished_at: int(obj.finished_at ?? 0)
+	};
+}
+
+function write_geo_status(obj) {
+	fs.mkdir(RUNTIME_DIR, 0o755);
+	fs.writefile(GEO_STATUS_TMP, sprintf('%.J\n', obj));
+	fs.rename(GEO_STATUS_TMP, GEO_STATUS_FILE);
+}
+
+function start_geo_update(kind) {
+	let cursor = uci.cursor();
+	let source = lc(str(cursor.get(NAME, 'rules', 'geo_source') ?? 'v2raya-dist'));
+	if (!ALLOWED_GEO_SOURCES[source])
+		source = 'v2raya-dist';
+
+	let st = read_geo_status();
+	if (st.running)
+		return { ok: false, started: false, running: true, kind: st.kind, source: st.source, message: '已有 Geo 更新任务在执行中，请稍候' };
+
+	let started_at = time();
+	write_geo_status({
+		running: true,
+		ok: false,
+		kind: kind,
+		source: source,
+		message: `${kind} 更新中...`,
+		code: 0,
+		started_at: started_at,
+		finished_at: 0
+	});
+
+	let cmd = sprintf(
+		'(/usr/bin/ucode %s %s >%s/geo_update.out 2>&1; rc=$?; msg=$(tail -n 1 %s/geo_update.out 2>/dev/null); ' +
+		'[ -z "$msg" ] && { [ "$rc" -eq 0 ] && msg="%s 更新完成" || msg="%s 更新失败"; }; ' +
+		'printf "{\"running\":false,\"ok\":%s,\"kind\":\"%s\",\"source\":\"%s\",\"code\":$rc,\"started_at\":%d,\"finished_at\":$(date +%%s),\"message\":\"" >> %s; ' +
+		'printf "%%s" "$msg" | sed "s/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g; s/\t/ /g" | tr "\n" " " >> %s; ' +
+		'printf "\"}\n" >> %s; mv -f %s %s) >/dev/null 2>&1 &',
+		shell_quote(GEO_SCRIPT),
+		shell_quote(kind),
+		shell_quote(RUNTIME_DIR),
+		shell_quote(RUNTIME_DIR),
+		kind, kind,
+		'$( [ "$rc" -eq 0 ] && echo true || echo false )',
+		kind,
+		source,
+		started_at,
+		shell_quote(GEO_STATUS_TMP),
+		shell_quote(GEO_STATUS_TMP),
+		shell_quote(GEO_STATUS_TMP),
+		shell_quote(GEO_STATUS_TMP),
+		shell_quote(GEO_STATUS_FILE)
+	);
+
+	let rc = system(cmd);
+	if (rc !== 0) {
+		write_geo_status({
+			running: false,
+			ok: false,
+			kind: kind,
+			source: source,
+			message: '无法启动 Geo 更新任务',
+			code: rc,
+			started_at: started_at,
+			finished_at: time()
+		});
+		return { ok: false, started: false, running: false, kind: kind, source: source, message: '无法启动 Geo 更新任务' };
+	}
+
+	return { ok: true, started: true, running: true, kind: kind, source: source, message: `${kind} 更新任务已启动` };
 }
 
 function count_uci_sections(cursor, section_type) {
@@ -495,6 +584,21 @@ const methods = {
 				supports_geoip: true,
 				supports_geosite: true,
 				geoip: geo_file_info(`${asset_dir}/geoip.dat`),
+				geosite: geo_file_info(`${asset_dir}/geosite.dat`),
+				status: read_geo_status()
+			};
+		}
+	},
+
+	geo_update_status: {
+		call: function() {
+			let cursor = uci.cursor();
+			let g = cursor.get_all(NAME, 'global') ?? {};
+			let asset_dir = resolve_asset_dir(g);
+			return {
+				ok: true,
+				status: read_geo_status(),
+				geoip: geo_file_info(`${asset_dir}/geoip.dat`),
 				geosite: geo_file_info(`${asset_dir}/geosite.dat`)
 			};
 		}
@@ -502,37 +606,13 @@ const methods = {
 
 	update_geoip: {
 		call: function() {
-			let cursor = uci.cursor();
-			let source = lc(str(cursor.get(NAME, 'rules', 'geo_source') ?? 'v2raya-dist'));
-			if (!ALLOWED_GEO_SOURCES[source])
-				source = 'v2raya-dist';
-
-			let res = exec_capture(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geoip`);
-			return {
-				ok: (res.code === 0),
-				code: res.code,
-				kind: 'geoip',
-				source: source,
-				message: res.output !== '' ? res.output : (res.code === 0 ? 'GeoIP 更新完成' : 'GeoIP 更新失败')
-			};
+			return start_geo_update('geoip');
 		}
 	},
 
 	update_geosite: {
 		call: function() {
-			let cursor = uci.cursor();
-			let source = lc(str(cursor.get(NAME, 'rules', 'geo_source') ?? 'v2raya-dist'));
-			if (!ALLOWED_GEO_SOURCES[source])
-				source = 'v2raya-dist';
-
-			let res = exec_capture(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geosite`);
-			return {
-				ok: (res.code === 0),
-				code: res.code,
-				kind: 'geosite',
-				source: source,
-				message: res.output !== '' ? res.output : (res.code === 0 ? 'GeoSite 更新完成' : 'GeoSite 更新失败')
-			};
+			return start_geo_update('geosite');
 		}
 	}
 };
