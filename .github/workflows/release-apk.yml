@@ -91,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "${GITHUB_WORKSPACE}/dist"
-          find "${GITHUB_WORKSPACE}/sdk/bin" -type f \( -name "${PKG_NAME}*.apk" -o -name "${PKG_NAME}*.ipk" \) -exec cp -fv {} "${GITHUB_WORKSPACE}/dist/"
+          find "${GITHUB_WORKSPACE}/sdk/bin" -type f \( -name "${PKG_NAME}*.apk" -o -name "${PKG_NAME}*.ipk" \) -exec cp -fv {} "${GITHUB_WORKSPACE}/dist/" \;
           ls -la "${GITHUB_WORKSPACE}/dist/"
           PKG_FILE="$(ls -1 "${GITHUB_WORKSPACE}/dist/"${PKG_NAME}* 2>/dev/null | head -n 1 || true)"
           [ -n "${PKG_FILE}" ] || { echo "未找到编译产物"; exit 1; }
