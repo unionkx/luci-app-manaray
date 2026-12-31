@@ -58,7 +58,7 @@ return view.extend({
 
 		o = s.taboption('routing', form.ListValue, 'mode', _('分流模式'));
 		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
-		o.value('gfw', _('GFWList 模式'));
+		o.value('gfw', _('GFWList 模式（geosite:gfw）'));
 		o.value('global', _('全局代理模式'));
 		o.default = 'bypass_cn';
 		o.rmempty = false;

@@ -8,7 +8,7 @@ import * as uci from 'uci';
 
 const RUNTIME_DIR = '/var/etc/manaray';
 const CONFIG_PATH = `${RUNTIME_DIR}/config.json`;
-const TMP_CONFIG_PATH = `${RUNTIME_DIR}/config.json.tmp`;
+const TMP_CONFIG_PATH = `${RUNTIME_DIR}/config.json.tmp.json`;
 const GEN_ERR_PATH = `${RUNTIME_DIR}/gen.err`;
 
 function write_err(msg) {
