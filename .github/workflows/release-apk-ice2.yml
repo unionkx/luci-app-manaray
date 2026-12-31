@@ -54,7 +54,7 @@ jobs:
         if: steps.cache-sdk.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          SDK_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
+          SDK_URL="https://mirrors.ustc.edu.cn/openwrt/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}/${SDK_TAR_NAME}"
           curl -fL --retry 3 --retry-delay 10 --connect-timeout 30 --max-time 1200 -o /tmp/sdk.tar.zst "${SDK_URL}"
           mkdir -p "${GITHUB_WORKSPACE}/sdk"
           tar --use-compress-program=zstd -xf /tmp/sdk.tar.zst -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
