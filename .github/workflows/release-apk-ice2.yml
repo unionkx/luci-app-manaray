@@ -74,6 +74,9 @@ jobs:
           if [ -f "${PKGROOT}/etc/hotplug.d/firewall/99-manaray" ]; then
             chmod 755 "${PKGROOT}/etc/hotplug.d/firewall/99-manaray"
           fi
+          if [ -f "${PKGROOT}/usr/share/rpcd/ucode/luci.manaray" ]; then
+            chmod 755 "${PKGROOT}/usr/share/rpcd/ucode/luci.manaray"
+          fi
 
           VER=$(sed -n 's/^PKG_VERSION:=//p' "${SRC}/Makefile" | head -n1)
           REL=$(sed -n 's/^PKG_RELEASE:=//p' "${SRC}/Makefile" | head -n1)
