@@ -61,19 +61,56 @@ make defconfig
 make package/luci-app-manaray/compile V=s
 ```
 
-## 安装与自检
+## 安装
+
+将 APK 上传到路由器（例如 `/tmp/`），然后安装：
+
+```sh
+apk update
+apk add --allow-untrusted /tmp/manaray.apk
+```
+
+> 文件名可按实际发布包替换（例如 `/tmp/luci-app-manaray_2612311938ice2-r1_all.apk`）。安装后会自动执行初始化（权限/uci-defaults/rpcd reload）。
+
+## 安装后自检
 
 ```sh
 /usr/libexec/manaray/dep_check.sh
-apk update
-apk add --allow-untrusted /tmp/luci-app-manaray-*.apk
-/etc/init.d/manaray enable
+```
+
+检查 Xray、nftables/ip/kmod 等依赖是否满足（TPROXY 模式需要 `kmod-nft-tproxy` 等内核模块）。
+
+## 启用与启动
+
+开启插件开关：
+
+```sh
 uci set manaray.global.enabled=1
 uci commit manaray
+```
+
+开机自启（rc.d）：
+
+```sh
+/etc/init.d/manaray enable
+```
+
+立即启动：
+
+```sh
 /etc/init.d/manaray restart
 ```
 
-> `manaray.global.enabled` 默认为 `0`，需在 LuCI「概览」勾选「启用服务」或执行上述 `uci set` 后才启动 Xray 与透明代理。
+## LuCI 使用
+
+- 浏览器打开 OpenWrt LuCI：`服务 -> ManaRay`
+- 在「概览」选择当前节点、设置代理模式（`tproxy`/`redirect`）与端口/DNS
+- 在「节点」添加/编辑节点（VMess/VLESS/Trojan/Shadowsocks）
+- 在「订阅」添加订阅地址并更新
+- 在「分流规则」调整模式与 Geo 数据
+- 在「状态与日志」查看运行状态、日志与诊断
+
+> 升级后若页面显示异常，清理浏览器缓存或 LuCI 缓存（`rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/*`）后重试。
 
 ## 排障提示
 
