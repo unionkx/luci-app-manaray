@@ -66,6 +66,7 @@ return view.extend({
 		o = s.option(form.Value, 'url', _('订阅地址（HTTP/HTTPS）'));
 		o.placeholder = 'https://example.com/sub';
 		o.rmempty = false;
+		o.modalonly = true;
 		o.validate = function(section_id, value) {
 			var v = String(value || '').trim();
 			if (!isValidHttpUrl(v))
@@ -87,7 +88,7 @@ return view.extend({
 
 		var origRenderRowActions = s.renderRowActions;
 		s.renderRowActions = function(section_id) {
-			var td = origRenderRowActions.apply(this, arguments);
+			var td = origRenderRowActions ? origRenderRowActions.apply(this, arguments) : E('td', { 'class': 'td cbi-section-actions' });
 			var container = td.querySelector('div') || td;
 
 			var updateBtn = E('button', {
@@ -154,17 +155,16 @@ return view.extend({
 		}, _('更新全部订阅'));
 
 		return m.render().then(function(mapEl) {
-		var cssLink = document.querySelector('link[data-manaray-css="1"]');
-		if (!cssLink) {
-			cssLink = E('link', {
-				'rel': 'stylesheet',
-				'href': L.resource('manaray/common.css'),
-				'data-manaray-css': '1'
-			});
-			document.head.appendChild(cssLink);
-		}
-			return Promise.resolve(mapEl); }).then(function(mapEl) {
-			return E('div', { 'class': 'manaray-subs-wrap' }, [
+			var cssLink = document.querySelector('link[data-manaray-css="1"]');
+			if (!cssLink && document.head) {
+				cssLink = E('link', {
+					'rel': 'stylesheet',
+					'href': L.resource('manaray/common.css'),
+					'data-manaray-css': '1'
+				});
+				document.head.appendChild(cssLink);
+			}
+			return E('div', { 'class': 'manaray-subs-wrap manaray-view' }, [
 				E('div', { 'class': 'cbi-section' }, [ updateAllBtn ]),
 				mapEl
 			]);

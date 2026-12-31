@@ -13,6 +13,10 @@ GEO_SCRIPT="/usr/libexec/manaray/geo_update.uc"
 CRON_FILE="/etc/crontabs/root"
 CRON_TAG="# manaray-geo-auto-update"
 
+is_enabled() {
+	[ "$(uci -q get ${NAME}.global.enabled)" = "1" ]
+}
+
 update_cron() {
 	local geo_auto geo_interval cron_line tmp_cron
 	geo_auto="$(uci -q get ${NAME}.rules.geo_auto_update)"
@@ -24,7 +28,7 @@ update_cron() {
 	mkdir -p "$RUNTIME_DIR"
 	grep -v "$CRON_TAG" "$CRON_FILE" > "$tmp_cron" 2>/dev/null || true
 
-	if [ "$geo_auto" = "1" ]; then
+	if [ "$geo_auto" = "1" ] && is_enabled; then
 		case "$geo_interval" in
 			daily)
 				cron_line="0 4 * * * /usr/bin/ucode ${GEO_SCRIPT} all >/dev/null 2>&1 ${CRON_TAG}"
@@ -41,16 +45,17 @@ update_cron() {
 }
 
 start_service() {
-	local enabled xray_bin asset_dir proxy_mode
+	local xray_bin asset_dir proxy_mode
 
 	config_load "$NAME"
-	config_get_bool enabled global enabled 0
 	config_get xray_bin global xray_bin "/usr/bin/xray"
 	config_get asset_dir global asset_dir "/usr/share/xray"
 	config_get proxy_mode global proxy_mode "tproxy"
 
-	if [ "$enabled" != "1" ]; then
-		logger -t "$NAME" "服务未启用 (enabled=0)，保持静默且不干涉本机运行"
+	if ! is_enabled; then
+		logger -t "$NAME" "服务未启用 (enabled=0)，不启动 Xray/透明代理"
+		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+		update_cron
 		return 0
 	fi
 
@@ -91,11 +96,12 @@ start_service() {
 
 stop_service() {
 	"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+	update_cron
 }
 
 reload_service() {
-	procd_send_signal "$NAME"
-	start_service
+	stop
+	start
 }
 
 service_triggers() {

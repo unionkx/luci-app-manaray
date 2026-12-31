@@ -109,20 +109,33 @@ return view.extend({
 		var toggleBtn = E('button', {
 			'class': 'btn cbi-button',
 			'click': ui.createHandlerFn(this, function() {
-				var action = running ? 'stop' : 'start';
+				var enabled = !!(st && st.enabled);
+				var action = (enabled || running) ? 'stop' : 'start';
 				toggleBtn.disabled = true;
-				return callServiceAction(action).then(function(res) {
+				var prep = Promise.resolve();
+				if (action === 'start' && !enabled) {
+					uci.set('manaray', 'global', 'enabled', '1');
+					prep = uci.save();
+				} else if (action === 'stop' && enabled) {
+					uci.set('manaray', 'global', 'enabled', '0');
+					prep = uci.save();
+				}
+				return prep.then(function() {
+					return callServiceAction(action);
+				}).then(function(res) {
 					if (res && res.ok) {
-						ui.addNotification(null, E('p', {}, running ? _('已停止服务') : _('已启动服务')), 'info');
+						ui.addNotification(null, E('p', {}, (action === 'start') ? _('已启动服务') : _('已停止服务')), 'info');
 					} else {
 						ui.addNotification(null, E('p', {}, _('操作失败：') + ((res && res.message) || '')), 'danger');
 					}
 					return self.refreshStatus();
+				}).catch(function(err) {
+					ui.addNotification(null, E('p', {}, _('操作失败：') + ((err && err.message) || String(err))), 'danger');
 				}).finally(function() {
 					toggleBtn.disabled = false;
 				});
 			})
-		}, running ? _('停止服务') : _('启动服务'));
+		}, ((st && st.enabled) || running) ? _('停止服务') : _('启动服务'));
 
 		var rows = [
 			E('tr', { 'class': 'tr' }, [

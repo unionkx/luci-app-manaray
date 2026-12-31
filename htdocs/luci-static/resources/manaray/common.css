@@ -35,3 +35,14 @@
 .manaray-subs-wrap .cbi-section-table .btn + .btn {
 	margin-left: 4px;
 }
+
+.manaray-view .cbi-section-table {
+	table-layout: fixed;
+	width: 100%;
+}
+
+.manaray-view .cbi-section-table td,
+.manaray-view .cbi-section-table th {
+	overflow-wrap: anywhere;
+	word-break: break-word;
+}

@@ -225,7 +225,7 @@ function parse_vless_or_trojan(line, proto) {
 	let prefix = proto + '://';
 	let rest = substr(line, length(prefix));
 	let p = split_uri(rest);
-	let at = index(p.body, '@');
+	let at = rindex(p.body, '@');
 	if (at <= 0)
 		return null;
 
@@ -423,22 +423,26 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 
 	let enabled = string(sub_cfg.enabled ?? '1');
 	let url = trim(string(sub_cfg.url ?? ''));
-	if (enabled === '0')
+	if (enabled === '0') {
 		fs.rmdir(lock_dir);
 		return { ok: false, err: `订阅 ${sub_id} 已禁用` };
-	if (!is_http_url(url))
+	}
+	if (!is_http_url(url)) {
 		fs.rmdir(lock_dir);
 		return { ok: false, err: `订阅 ${sub_id} 地址无效（仅允许 http/https）` };
+	}
 
 	let fetched = fetch_subscription(url, sub_id);
-	if (!fetched.ok)
+	if (!fetched.ok) {
 		fs.rmdir(lock_dir);
 		return { ok: false, err: fetched.err };
+	}
 
 	let parsed = parse_nodes(fetched.content);
-	if (length(parsed) === 0)
+	if (length(parsed) === 0) {
 		fs.rmdir(lock_dir);
 		return { ok: false, err: '未解析出有效节点，已保留原有节点' };
+	}
 
 	let old_nodes = [];
 	cursor.foreach(NAME, 'node', function(s) {
