@@ -35,7 +35,7 @@ return view.extend({
 		var o;
 
 		o = s.option(form.DummyValue, '_current', _('状态'));
-		o.modalonly = false;
+		o.modalonly = true;
 		o.cfgvalue = function(section_id) {
 			var cur = uci.get('manaray', 'global', 'current_node') || '';
 			if (cur === section_id)
