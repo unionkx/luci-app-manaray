@@ -15,10 +15,6 @@ const URLS = {
 	'v2raya-dist': {
 		geoip: 'https://raw.githubusercontent.com/v2rayA/dist-v2ray-rules-dat/master/geoip.dat',
 		geosite: 'https://raw.githubusercontent.com/v2rayA/dist-v2ray-rules-dat/master/geosite.dat'
-	},
-	'xray-rules-dat': {
-		geoip: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geoip.dat',
-		geosite: 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geosite.dat'
 	}
 };
 

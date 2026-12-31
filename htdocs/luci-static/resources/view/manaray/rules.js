@@ -42,7 +42,7 @@ return view.extend({
 
 	render: function(data) {
 		var geoInfo = (data && data[1]) ? data[1] : {};
-		var currentSource = uci.get('manaray', 'rules', 'geo_source') || geoInfo.source || 'xray-rules-dat';
+		var currentSource = uci.get('manaray', 'rules', 'geo_source') || geoInfo.source || 'v2raya-dist';
 		var supportsGeoIP = true;
 
 		var m = new form.Map('manaray', _('分流规则'),
@@ -62,7 +62,7 @@ return view.extend({
 		o.value('global', _('全局代理模式'));
 		o.default = 'bypass_cn';
 		o.rmempty = false;
-		o.description = _('GFWList 模式使用 geosite:gfw 规则。仅 v2rayA dist-v2ray-rules-dat 的 geosite 包含 gfw 分类（推荐/默认）；XTLS Xray-rules-dat 的 geosite 不含 gfw 分类，选它时 GFWList 会校验失败。请先更新 GeoSite。');
+		o.description = _('GFWList 模式使用 geosite:gfw 规则（依赖 GeoSite 中的 gfw 分类）。请先在下方更新 GeoSite。');
 
 		function addRuleListOption(name, label, placeholder) {
 			var opt = s.taboption('routing', form.TextValue, name, label);
@@ -90,9 +90,8 @@ return view.extend({
 		addRuleListOption('block_domain', _('拦截域名'), 'geosite:category-ads-all');
 
 		o = s.taboption('geo', form.ListValue, 'geo_source', _('更新源'),
-			_('v2rayA dist-v2ray-rules-dat（默认，提供 GeoIP+GeoSite，含 gfw/geolocation-cn 等分类，GFWList 模式必须用此源）；XTLS Xray-rules-dat 为备用源（GeoIP+GeoSite，但不含 geosite:gfw 分类）。'));
-		o.value('v2raya-dist', 'v2rayA dist-v2ray-rules-dat（推荐）');
-		o.value('xray-rules-dat', 'XTLS Xray-rules-dat（备用）');
+			_('使用 v2rayA dist-v2ray-rules-dat 提供 GeoIP+GeoSite（含 gfw/geolocation-cn 等分类，GFWList 模式依赖 geosite:gfw）。'));
+		o.value('v2raya-dist', 'v2rayA dist-v2ray-rules-dat（GeoIP+GeoSite）');
 		o.default = 'v2raya-dist';
 		o.rmempty = false;
 

@@ -36,8 +36,7 @@ const ALLOWED_LOG_FILES = {
 };
 
 const ALLOWED_GEO_SOURCES = {
-	'v2raya-dist': true,
-	'xray-rules-dat': true
+	'v2raya-dist': true
 };
 
 function is_valid_id(id) {
