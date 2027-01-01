@@ -4,6 +4,7 @@ NAME="manaray"
 RUNTIME_DIR="/var/etc/manaray"
 NFT_FILE="${RUNTIME_DIR}/tproxy.nft"
 STATE_FILE="${RUNTIME_DIR}/tproxy.state"
+FP_FILE="${RUNTIME_DIR}/tproxy.fp"
 NFT_TABLE="inet manaray_tproxy"
 
 load_cfg() {
@@ -41,6 +42,10 @@ validate_cfg() {
 	return 0
 }
 
+fingerprint() {
+	printf '%s\n' "mode=$1" "lan=$LAN_IFNAME" "port=$TPROXY_PORT" "mark=$TPROXY_MARK" "table=$ROUTE_TABLE" "omark=$OUTBOUND_MARK" "ipv6=$IPV6_PROXY"
+}
+
 cleanup_rules() {
 	command -v nft >/dev/null 2>&1 && nft delete table $NFT_TABLE >/dev/null 2>&1 || true
 	# 状态文件第2/3行为启动时的 mark/路由表，UCI 改过值后靠它才能删净旧规则
@@ -61,7 +66,7 @@ cleanup_rules() {
 			done
 		done
 	fi
-	rm -f "$NFT_FILE" "$STATE_FILE"
+	rm -f "$NFT_FILE" "$STATE_FILE" "$FP_FILE"
 }
 
 write_state() {
@@ -71,13 +76,37 @@ write_state() {
 		printf '%s\n' "$TPROXY_MARK"
 		printf '%s\n' "$ROUTE_TABLE"
 	} > "$STATE_FILE"
+	fingerprint "$1" > "$FP_FILE"
+}
+
+is_applied() {
+	local want="$1"
+	[ -f "$STATE_FILE" ] || return 1
+	[ -f "$FP_FILE" ] || return 1
+	[ "$(sed -n '1p' "$STATE_FILE" 2>/dev/null)" = "$want" ] || return 1
+	[ "$(fingerprint "$want")" = "$(cat "$FP_FILE" 2>/dev/null)" ] || return 1
+	command -v nft >/dev/null 2>&1 || return 1
+	nft list table $NFT_TABLE >/dev/null 2>&1 || return 1
+	if [ "$want" = "tproxy" ]; then
+		command -v ip >/dev/null 2>&1 || return 1
+		ip rule show fwmark "$TPROXY_MARK" 2>/dev/null | grep -q "lookup $ROUTE_TABLE" || return 1
+		ip route show table "$ROUTE_TABLE" 2>/dev/null | grep -q '^local 0\.0\.0\.0/0' || return 1
+		if [ "$IPV6_PROXY" = "1" ]; then
+			ip -6 rule show fwmark "$TPROXY_MARK" 2>/dev/null | grep -q "lookup $ROUTE_TABLE" || return 1
+			ip -6 route show table "$ROUTE_TABLE" 2>/dev/null | grep -q '^local ::/0' || return 1
+		fi
+	fi
+	return 0
 }
 
 setup_tproxy() {
 	mkdir -p "$RUNTIME_DIR"
+	validate_cfg || return 1
+	if is_applied "tproxy"; then
+		return 0
+	fi
 	cleanup_rules
 
-	validate_cfg || return 1
 	ip rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" 2>/dev/null || true
 	ip rule add fwmark "$TPROXY_MARK" table "$ROUTE_TABLE"
 	ip route del local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" 2>/dev/null || true
@@ -138,8 +167,11 @@ EOF
 }
 
 setup_redirect() {
-	validate_cfg || return 1
 	mkdir -p "$RUNTIME_DIR"
+	validate_cfg || return 1
+	if is_applied "redirect"; then
+		return 0
+	fi
 	cleanup_rules
 
 	cat > "$NFT_FILE" <<EOF
@@ -183,7 +215,9 @@ case "$1" in
 				setup_tproxy
 				;;
 			none|"")
-				cleanup_rules
+				if [ -f "$STATE_FILE" ] || nft list table $NFT_TABLE >/dev/null 2>&1; then
+					cleanup_rules
+				fi
 				;;
 			*)
 				echo "Unsupported proxy_mode: $PROXY_MODE" >&2
@@ -209,5 +243,3 @@ case "$1" in
 		exit 1
 		;;
 esac
-
-
