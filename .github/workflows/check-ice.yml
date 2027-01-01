@@ -1,4 +1,4 @@
-name: Check ice
+name: Check
 on:
   push:
     branches:
