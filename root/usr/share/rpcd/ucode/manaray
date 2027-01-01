@@ -454,25 +454,6 @@ const methods = {
 		}
 	},
 
-	check_geo_update: {
-		call: function() {
-			let cursor = uci.cursor();
-			let g = cursor.get_all(NAME, 'global') ?? {};
-			let rules = cursor.get_all(NAME, 'rules') ?? {};
-			let asset_dir = resolve_asset_dir(g);
-			let source = ALLOWED_GEO_SOURCES[str(rules.geo_source ?? '')] ? str(rules.geo_source) : 'v2raya-dist-rules-dat';
-
-			return {
-				ok: true,
-				source: source,
-				supports_geoip: true,
-				supports_geosite: true,
-				geoip: geo_file_info(`${asset_dir}/geoip.dat`),
-				geosite: geo_file_info(`${asset_dir}/geosite.dat`)
-			};
-		}
-	},
-
 	geo_update_status: {
 		call: function() {
 			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');

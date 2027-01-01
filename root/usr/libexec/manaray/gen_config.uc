@@ -419,9 +419,9 @@ function main() {
 	let tproxy_port = to_int(g.tproxy_port, 10809);
 	let outbound_mark = to_int(g.outbound_mark, 255);
 	let proxy_mode = lc(g.proxy_mode ?? 'tproxy');
-	let loglevel = lc(g.loglevel ?? 'warning');
+	let loglevel = lc(g.loglevel ?? 'error');
 	if (loglevel !== 'debug' && loglevel !== 'info' && loglevel !== 'warning' && loglevel !== 'error' && loglevel !== 'none')
-		loglevel = 'warning';
+		loglevel = 'error';
 	if (proxy_mode !== 'none' && proxy_mode !== 'tproxy' && proxy_mode !== 'redirect')
 		proxy_mode = 'tproxy';
 

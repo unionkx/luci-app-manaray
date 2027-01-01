@@ -5,12 +5,6 @@
 'require ui';
 'require uci';
 
-var callCheckGeoUpdate = rpc.declare({
-	object: 'luci.manaray',
-	method: 'check_geo_update',
-	expect: {}
-});
-
 var callUpdateGeoIP = rpc.declare({
 	object: 'luci.manaray',
 	method: 'update_geoip',
@@ -65,16 +59,10 @@ function pollGeoUpdate(btn, label, done) {
 
 return view.extend({
 	load: function() {
-		return Promise.all([
-			uci.load('manaray'),
-			callCheckGeoUpdate()
-		]);
+		return uci.load('manaray');
 	},
 
-	render: function(data) {
-		var geoInfo = (data && data[1]) ? data[1] : {};
-		var currentSource = uci.get('manaray', 'rules', 'geo_source') || geoInfo.source || 'v2raya-dist-rules-dat';
-		var supportsGeoIP = !(geoInfo && geoInfo.supports_geoip === false);
+	render: function() {
 
 		var m = new form.Map('manaray', _('分流规则'),
 			_('配置路由分流模式、自定义域名/IP 列表以及 GeoIP / GeoSite 规则数据更新。'));
@@ -124,24 +112,23 @@ return view.extend({
 
 		var ipBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-apply',
-			'disabled': !supportsGeoIP,
 			'click': ui.createHandlerFn(this, function() {
 				ipBtn.disabled = true;
 				ipBtn.textContent = _('更新中...');
 				return callUpdateGeoIP('1').then(function(res) {
 					if (res && res.running) {
 						ui.addNotification(null, E('p', {}, res.message || _('GeoIP 更新已启动')), 'info');
-						pollGeoUpdate(ipBtn, _('更新 GeoIP'), function() { ipBtn.disabled = !supportsGeoIP; });
+						pollGeoUpdate(ipBtn, _('更新 GeoIP'));
 						return;
 					}
-					ipBtn.disabled = !supportsGeoIP;
+					ipBtn.disabled = false;
 					ipBtn.textContent = _('更新 GeoIP');
 					if (res && res.ok)
 						ui.addNotification(null, E('p', {}, res.message || _('GeoIP 更新完成')), 'info');
 					else
 						ui.addNotification(null, E('p', {}, (res && res.message) || _('GeoIP 更新失败')), 'danger');
 				}).catch(function(e) {
-					ipBtn.disabled = !supportsGeoIP;
+					ipBtn.disabled = false;
 					ipBtn.textContent = _('更新 GeoIP');
 					ui.addNotification(null, E('p', {}, _('GeoIP 更新失败：') + (e.message || e)), 'danger');
 				});
@@ -173,50 +160,27 @@ return view.extend({
 			})
 		}, _('更新 GeoSite'));
 
-		var checkBtn = E('button', {
-			'class': 'btn cbi-button',
-			'click': ui.createHandlerFn(this, function() {
-				checkBtn.disabled = true;
-				return callCheckGeoUpdate().then(function(res) {
-					var src = (res && res.source) || currentSource;
-					var ipOk = !!(res && res.supports_geoip);
-					ui.addNotification(null, E('p', {},
-						_('当前源：') + src + ' · ' +
-						_('支持 GeoIP：') + (ipOk ? _('是') : _('否')) + ' · ' +
-						_('支持 GeoSite：') + _('是')), 'info');
-				}).catch(function(e) {
-					var msg = _('检查更新失败：') + ((e && e.message) ? e.message : _('未知错误'));
-					ui.addNotification(null, E('p', {}, msg), 'danger');
-				}).finally(function() {
-					checkBtn.disabled = false;
-				});
-			})
-		}, _('检查更新'));
-
-		var assetDir = geoInfo.asset_dir || uci.get('manaray', 'global', 'asset_dir') || '/usr/share/xray';
+		var assetDir = uci.get('manaray', 'global', 'asset_dir') || '/usr/share/xray';
 		var geoCard = E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('Geo 操作与目录状态')),
 			E('p', { 'class': 'cbi-map-descr' },
 				_('目标目录：') + assetDir),
 			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
 				ipBtn,
-				siteBtn,
-				checkBtn
+				siteBtn
 			])
 		]);
 
 		return m.render().then(function(mapEl) {
-			/* 当前 Geo 源均支持 GeoIP/GeoSite，无需切换禁用 */
-		var cssLink = document.querySelector('link[data-manaray-css="1"]');
-		if (!cssLink) {
-			cssLink = E('link', {
-				'rel': 'stylesheet',
-				'href': L.resource('manaray/common.css'),
-				'data-manaray-css': '1'
-			});
-			document.head.appendChild(cssLink);
-		}
-			return Promise.resolve(mapEl); }).then(function(mapEl) {
+			var cssLink = document.querySelector('link[data-manaray-css="1"]');
+			if (!cssLink) {
+				cssLink = E('link', {
+					'rel': 'stylesheet',
+					'href': L.resource('manaray/common.css'),
+					'data-manaray-css': '1'
+				});
+				document.head.appendChild(cssLink);
+			}
 			return E('div', { 'class': 'manaray-rules-wrap manaray-view' }, [
 				mapEl,
 				geoCard

@@ -180,27 +180,45 @@ function run_cmd(argv) {
 	return { code: code, output: trim(text) };
 }
 
+function find_bin(candidates) {
+	for (let p in candidates) {
+		let st = fs.stat(p);
+		if (st && st.type === 'file')
+			return p;
+	}
+	return null;
+}
+
 function download(url, out_path, min_bytes) {
 	let min = (min_bytes != null) ? min_bytes : MIN_VALID_BYTES;
-	let has_curl = fs.stat('/usr/bin/curl')?.type === 'file' || fs.stat('/bin/curl')?.type === 'file';
-	let has_wget = fs.stat('/usr/bin/wget')?.type === 'file' || fs.stat('/bin/wget')?.type === 'file';
+	let curl_bin = find_bin(['/usr/bin/curl', '/bin/curl']);
+	let wget_bin = find_bin(['/usr/bin/wget', '/bin/wget']);
+	let uclient_bin = find_bin(['/usr/bin/uclient-fetch', '/bin/uclient-fetch']);
 	let res;
-	if (has_curl) {
-		res = run_cmd(['/usr/bin/curl', '-fL', '--connect-timeout', '15', '--retry', '1', '--max-time', '120', '-A', 'ManaRay/uci', '-o', out_path, url]);
+	if (curl_bin) {
+		res = run_cmd([curl_bin, '-fL', '--connect-timeout', '15', '--retry', '1', '--max-time', '120', '-A', 'ManaRay/uci', '-o', out_path, url]);
 		if (res.code === 0 && file_size(out_path) >= min)
 			return { ok: true, tool: 'curl', code: 0, output: res.output };
 		try { fs.unlink(out_path); } catch (e) { }
-		if (!has_wget)
+		if (!wget_bin && !uclient_bin)
 			return { ok: false, tool: 'curl', code: res.code, output: res.output };
 	}
-	if (has_wget) {
-		res = run_cmd(['/usr/bin/wget', '-q', '-T', '20', '-t', '2', '-O', out_path, url]);
+	if (wget_bin) {
+		res = run_cmd([wget_bin, '-q', '-T', '20', '-t', '2', '-O', out_path, url]);
 		if (res.code === 0 && file_size(out_path) >= min)
 			return { ok: true, tool: 'wget', code: 0, output: res.output };
 		try { fs.unlink(out_path); } catch (e) { }
-		return { ok: false, tool: 'wget', code: res.code, output: res.output };
+		if (!uclient_bin)
+			return { ok: false, tool: 'wget', code: res.code, output: res.output };
 	}
-	return { ok: false, tool: 'none', code: 127, output: 'curl/wget not found' };
+	if (uclient_bin) {
+		res = run_cmd([uclient_bin, '-q', '-T', '60', '-O', out_path, url]);
+		if (res.code === 0 && file_size(out_path) >= min)
+			return { ok: true, tool: 'uclient-fetch', code: 0, output: res.output };
+		try { fs.unlink(out_path); } catch (e) { }
+		return { ok: false, tool: 'uclient-fetch', code: res.code, output: res.output };
+	}
+	return { ok: false, tool: 'none', code: 127, output: 'curl/wget/uclient-fetch not found' };
 }
 
 function compute_sha256(path) {

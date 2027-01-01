@@ -280,7 +280,7 @@ return view.extend({
 		o.value('warning', 'warning');
 		o.value('error', 'error');
 		o.value('none', 'none');
-		o.default = 'warning';
+		o.default = 'error';
 		o.rmempty = false;
 
 		o = s.taboption('advanced', form.Value, 'tproxy_mark', _('TPROXY 路由标记'));
