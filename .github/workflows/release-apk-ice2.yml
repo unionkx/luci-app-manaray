@@ -135,3 +135,9 @@ jobs:
         with:
           tag_name: ice2-v${{ steps.version.outputs.ver }}
           name: ${{ steps.version.outputs.ver }}
+          prerelease: true
+          generate_release_notes: true
+          overwrite_files: true
+          files: |
+            dist/*.apk
+            dist/sha256sums.txt
