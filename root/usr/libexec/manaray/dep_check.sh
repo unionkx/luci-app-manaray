@@ -40,8 +40,7 @@ for bin in ucode ip curl; do
 done
 
 if [ -x "$XRAY_BIN" ]; then
-	VER="$("$XRAY_BIN" version 2>/dev/null | head -n 1)"
-	say_ok "Xray 可执行: $XRAY_BIN (${VER:-未知版本})"
+say_ok "Xray 可执行: $XRAY_BIN"
 else
 	say_err "未找到可执行 Xray 二进制: $XRAY_BIN（请通过 apk 安装官方 xray-core）"
 fi
@@ -69,10 +68,6 @@ if [ "$PROXY_MODE" = "tproxy" ]; then
 	done
 fi
 
-if [ "$(uci -q get firewall.@defaults[0].flow_offloading)" = "1" ] || \
-   [ "$(uci -q get firewall.@defaults[0].flow_offloading_hw)" = "1" ]; then
-	say_warn "检测到防火墙启用了 Flow Offloading，可能绕过透明代理钩子"
-fi
 
 printf '汇总: 必要缺失=%d, 告警/可选缺失=%d\n' "$MISSING_REQUIRED" "$MISSING_OPTIONAL"
 [ "$MISSING_REQUIRED" -eq 0 ]

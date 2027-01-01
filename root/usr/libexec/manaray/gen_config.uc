@@ -483,8 +483,14 @@ function main() {
 		});
 	}
 
+	let logobj = { loglevel: loglevel };
+	// access 日志默认关闭：逐连接记录会大量写入 syslog（OpenWrt logd 环形缓冲很快被冲爆），
+	// 且对路由器性能有影响；需要排障时可将日志级别调为 debug/info。
+	if (loglevel !== 'debug' && loglevel !== 'info')
+		logobj.access = 'none';
+
 	let config = {
-		log: { loglevel: loglevel },
+		log: logobj,
 		dns: build_dns(g, rules_cfg),
 		inbounds: inbounds,
 		outbounds: [
