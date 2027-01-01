@@ -11,7 +11,8 @@
 					"tail_log",
 					"logs",
 					"check_geo_update",
-					"geo_update_status"
+					"geo_update_status",
+					"subscribe_update_status"
 				]
 			}
 		},

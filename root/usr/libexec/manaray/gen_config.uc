@@ -62,6 +62,39 @@ function is_valid_port(p) {
 	return (p >= 1 && p <= 65535);
 }
 
+function too_long(v, maxlen) {
+	return length(str(v ?? '')) > maxlen;
+}
+
+function validate_node_limits(node) {
+	let checks = [
+		['remark', 256],
+		['address', 253],
+		['uuid', 128],
+		['password', 1024],
+		['security_method', 64],
+		['encryption', 128],
+		['flow', 128],
+		['ss_method', 128],
+		['ws_path', 1024],
+		['ws_host', 253],
+		['grpc_service_name', 256],
+		['tls_sni', 253],
+		['tls_fp', 64],
+		['tls_alpn', 256],
+		['reality_pbk', 256],
+		['reality_sid', 256],
+		['reality_spx', 1024]
+	];
+	for (let c in checks) {
+		let k = c[0];
+		let maxlen = c[1];
+		if (too_long(node[k], maxlen))
+			return `节点字段过长: ${k}（最大 ${maxlen}）`;
+	}
+	return null;
+}
+
 function resolve_asset_dir(dir) {
 	let d = trim(str(dir ?? ''));
 	if (d === '')
@@ -188,6 +221,9 @@ function build_proxy_outbound(node, outbound_mark) {
 	let proto = lc(node.protocol ?? '');
 	let addr = trim(str(node.address ?? ''));
 	let port = to_int(node.port, 0);
+	let limit_err = validate_node_limits(node);
+	if (limit_err)
+		return { err: limit_err };
 
 	if (addr === '')
 		return { err: '当前节点缺少服务器地址 (address)' };

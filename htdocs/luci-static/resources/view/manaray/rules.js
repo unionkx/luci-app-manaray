@@ -14,12 +14,14 @@ var callCheckGeoUpdate = rpc.declare({
 var callUpdateGeoIP = rpc.declare({
 	object: 'luci.manaray',
 	method: 'update_geoip',
+	params: [ 'force' ],
 	expect: {}
 });
 
 var callUpdateGeoSite = rpc.declare({
 	object: 'luci.manaray',
 	method: 'update_geosite',
+	params: [ 'force' ],
 	expect: {}
 });
 
@@ -126,7 +128,7 @@ return view.extend({
 			'click': ui.createHandlerFn(this, function() {
 				ipBtn.disabled = true;
 				ipBtn.textContent = _('更新中...');
-				return callUpdateGeoIP().then(function(res) {
+				return callUpdateGeoIP('1').then(function(res) {
 					if (res && res.running) {
 						ui.addNotification(null, E('p', {}, res.message || _('GeoIP 更新已启动')), 'info');
 						pollGeoUpdate(ipBtn, _('更新 GeoIP'), function() { ipBtn.disabled = !supportsGeoIP; });
@@ -151,7 +153,7 @@ return view.extend({
 			'click': ui.createHandlerFn(this, function() {
 				siteBtn.disabled = true;
 				siteBtn.textContent = _('更新中...');
-				return callUpdateGeoSite().then(function(res) {
+				return callUpdateGeoSite('1').then(function(res) {
 					if (res && res.running) {
 						ui.addNotification(null, E('p', {}, res.message || _('GeoSite 更新已启动')), 'info');
 						pollGeoUpdate(siteBtn, _('更新 GeoSite'));

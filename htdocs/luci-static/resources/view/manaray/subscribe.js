@@ -8,7 +8,13 @@
 var callUpdateSubscribe = rpc.declare({
 	object: 'luci.manaray',
 	method: 'update_subscribe',
-	params: [ 'sub_id' ],
+	params: [ 'sub_id', 'force' ],
+	expect: {}
+});
+
+var callSubscribeUpdateStatus = rpc.declare({
+	object: 'luci.manaray',
+	method: 'subscribe_update_status',
 	expect: {}
 });
 
@@ -52,6 +58,39 @@ return view.extend({
 		});
 	},
 
+	pollSubscribeUpdate: function(btn, label, done) {
+		var self = this;
+		var tries = 0;
+		var timer = window.setInterval(function() {
+			tries++;
+			callSubscribeUpdateStatus().then(function(st) {
+				if (st && st.running) {
+					if (tries > 150) {
+						window.clearInterval(timer);
+						btn.disabled = false;
+						btn.textContent = label;
+						ui.addNotification(null, E('p', {}, _('订阅更新超时，请检查日志/网络后重试')), 'warning');
+					}
+					return;
+				}
+				window.clearInterval(timer);
+				btn.disabled = false;
+				btn.textContent = label;
+				if (st && st.ok)
+					ui.addNotification(null, E('p', {}, (st.message || _('订阅更新完成')) + (st.count != null ? ('（' + _('节点数：') + st.count + '）') : '')), 'info');
+				else
+					ui.addNotification(null, E('p', {}, _('订阅更新失败：') + ((st && st.message) || _('未知错误'))), 'danger');
+				if (typeof done === 'function')
+					done(st || {});
+			}).catch(function(err) {
+				window.clearInterval(timer);
+				btn.disabled = false;
+				btn.textContent = label;
+				ui.addNotification(null, E('p', {}, _('查询订阅更新状态失败：') + String(err && err.message || err)), 'danger');
+			});
+		}, 2000);
+	},
+
 	render: function() {
 		var self = this;
 
@@ -90,8 +129,15 @@ return view.extend({
 		o = s.option(form.DummyValue, '_url_masked', _('订阅地址'));
 		o.modalonly = false;
 		o.cfgvalue = function(section_id) {
-			var u = String(uci.get('manaray', section_id, 'url') || '');
-			return u.replace(/([?&](?:token|key|auth|pass|passwd|password)=)[^&]*/ig, '$1***');
+			var u = String(uci.get('manaray', section_id, 'url') || '').trim();
+			if (!u)
+				return '';
+			// 脱敏：隐藏 userinfo 与全部 query 参数值，避免泄露 token/凭据
+			u = u.replace(/^(https?:\/\/)([^@\/?#]+)@/i, '$1***@');
+			var q = u.indexOf('?');
+			if (q >= 0)
+				u = u.substring(0, q) + '?***';
+			return u;
 		};
 
 		o = s.option(form.DummyValue, 'node_count', _('节点数'));
@@ -115,17 +161,24 @@ return view.extend({
 				'class': 'btn cbi-button cbi-button-apply',
 				'click': ui.createHandlerFn(this, function() {
 					updateBtn.disabled = true;
-					return callUpdateSubscribe(section_id).then(function(res) {
-						if (res && res.ok) {
-							ui.addNotification(null, E('p', {},
-								_('订阅更新成功，导入节点数：') + (res.count || 0)), 'info');
-						} else {
-							ui.addNotification(null, E('p', {},
-								_('订阅更新失败：') + ((res && res.message) || _('未知错误'))), 'danger');
+					updateBtn.textContent = _('更新中...');
+					return callUpdateSubscribe(section_id, '1').then(function(res) {
+						if (res && res.running) {
+							ui.addNotification(null, E('p', {}, res.message || _('订阅更新已启动')), 'info');
+							self.pollSubscribeUpdate(updateBtn, _('更新'), function() { self.reloadView(); });
+							return;
 						}
-						return self.reloadView();
-					}).finally(function() {
 						updateBtn.disabled = false;
+						updateBtn.textContent = _('更新');
+						if (res && res.ok)
+							ui.addNotification(null, E('p', {}, _('订阅更新成功，导入节点数：') + (res.count || 0)), 'info');
+						else
+							ui.addNotification(null, E('p', {}, _('订阅更新失败：') + ((res && res.message) || _('未知错误'))), 'danger');
+						return self.reloadView();
+					}).catch(function(err) {
+						updateBtn.disabled = false;
+						updateBtn.textContent = _('更新');
+						ui.addNotification(null, E('p', {}, _('订阅更新失败：') + String(err && err.message || err)), 'danger');
 					});
 				})
 			}, _('更新'));
@@ -158,17 +211,24 @@ return view.extend({
 			'class': 'btn cbi-button cbi-button-action',
 			'click': ui.createHandlerFn(this, function() {
 				updateAllBtn.disabled = true;
-				return callUpdateSubscribe('').then(function(res) {
-					if (res && res.ok) {
-						ui.addNotification(null, E('p', {},
-							_('全部启用订阅更新完成：') + (res.message || 'OK')), 'info');
-					} else {
-						ui.addNotification(null, E('p', {},
-							_('部分或全部订阅更新失败：') + ((res && res.message) || '')), 'danger');
+				updateAllBtn.textContent = _('更新中...');
+				return callUpdateSubscribe('', '1').then(function(res) {
+					if (res && res.running) {
+						ui.addNotification(null, E('p', {}, res.message || _('全部订阅更新已启动')), 'info');
+						self.pollSubscribeUpdate(updateAllBtn, _('更新全部订阅'), function() { self.reloadView(); });
+						return;
 					}
-					return self.reloadView();
-				}).finally(function() {
 					updateAllBtn.disabled = false;
+					updateAllBtn.textContent = _('更新全部订阅');
+					if (res && res.ok)
+						ui.addNotification(null, E('p', {}, _('全部启用订阅更新完成：') + (res.message || 'OK')), 'info');
+					else
+						ui.addNotification(null, E('p', {}, _('订阅更新失败：') + ((res && res.message) || _('未知错误'))), 'danger');
+					return self.reloadView();
+				}).catch(function(err) {
+					updateAllBtn.disabled = false;
+					updateAllBtn.textContent = _('更新全部订阅');
+					ui.addNotification(null, E('p', {}, _('订阅更新失败：') + String(err && err.message || err)), 'danger');
 				});
 			})
 		}, _('更新全部订阅'));

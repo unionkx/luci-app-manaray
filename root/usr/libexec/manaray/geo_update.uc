@@ -9,6 +9,9 @@ const RUNTIME_DIR = '/var/etc/manaray';
 const DEFAULT_ASSET_DIR = '/usr/share/xray';
 const MIN_VALID_BYTES = 1024;
 const STATUS_FILE = '/tmp/manaray-geo-update.json';
+const BACKOFF_FILE = `${RUNTIME_DIR}/geo_backoff.json`;
+const BACKOFF_BASE_SEC = 60;
+const BACKOFF_MAX_SEC = 3600;
 
 const URLS = {
 	'v2raya-dist-rules-dat': {
@@ -87,6 +90,64 @@ function read_status() {
 	if (type(obj) !== 'object')
 		return { running: false, ok: null, message: '' };
 	return obj;
+}
+
+function read_backoff_state() {
+	let raw = trim(fs.readfile(BACKOFF_FILE) ?? '');
+	if (raw === '')
+		return {};
+	try {
+		let obj = json(raw);
+		return (type(obj) === 'object' && obj != null) ? obj : {};
+	} catch (e) {
+		return {};
+	}
+}
+
+function write_backoff_state(obj) {
+	fs.mkdir(RUNTIME_DIR, 0o755);
+	let tmp = BACKOFF_FILE + '.tmp';
+	fs.writefile(tmp, sprintf('%J', obj ?? {}));
+	fs.rename(tmp, BACKOFF_FILE);
+}
+
+function backoff_key(kind) {
+	return 'geo:' + str(kind ?? 'all');
+}
+
+function backoff_remaining(kind) {
+	let st = read_backoff_state();
+	let key = backoff_key(kind);
+	let ent = st[key];
+	if (type(ent) !== 'object' || ent == null)
+		return 0;
+	let rem = int(ent.next_allowed_at ?? 0) - time();
+	return rem > 0 ? rem : 0;
+}
+
+function backoff_mark_failure(kind, reason) {
+	let st = read_backoff_state();
+	let key = backoff_key(kind);
+	let ent = (type(st[key]) === 'object' && st[key] != null) ? st[key] : {};
+	let fails = int(ent.fail_count ?? 0) + 1;
+	let delay = BACKOFF_BASE_SEC;
+	for (let i = 1; i < fails && delay < BACKOFF_MAX_SEC; i++)
+		delay = delay * 2;
+	if (delay > BACKOFF_MAX_SEC)
+		delay = BACKOFF_MAX_SEC;
+	let nowts = time();
+	st[key] = { fail_count: fails, last_error: str(reason ?? ''), last_fail_at: nowts, next_allowed_at: nowts + delay };
+	write_backoff_state(st);
+	return delay;
+}
+
+function backoff_clear(kind) {
+	let st = read_backoff_state();
+	let key = backoff_key(kind);
+	if (st[key] != null) {
+		delete st[key];
+		write_backoff_state(st);
+	}
 }
 
 function run_cmd(argv) {
@@ -270,19 +331,34 @@ function update_file(kind, filename) {
 	return { ok: true, code: 0, message: msg, source: source, path: dest, bytes: sz };
 }
 
-function run_update(kind) {
+function run_update(kind, force) {
+	let rem = backoff_remaining(kind);
+	if (rem > 0 && !force) {
+		let msg = ((kind === 'geoip') ? 'GeoIP' : 'GeoSite') + ` 更新冷却中，请 ${rem} 秒后重试（可手动强制重试）`;
+		write_status({ running: false, kind: kind, source: '', ok: false, code: 29, message: msg, cooldown_sec: rem, started_at: now(), finished_at: now() });
+		return { ok: false, code: 29, message: msg, cooldown_sec: rem };
+	}
 	let filename = (kind === 'geoip') ? 'geoip.dat' : 'geosite.dat';
 	write_status({ running: true, kind: kind, source: '', ok: null, message: (kind === 'geoip' ? 'GeoIP' : 'GeoSite') + ' 更新中...', started_at: now(), finished_at: '' });
 	let res = update_file(kind, filename);
+	if (res.ok)
+		backoff_clear(kind);
+	else
+		res.cooldown_sec = backoff_mark_failure(kind, res.message ?? '');
+	let msg = res.message ?? '';
+	if (!res.ok && res.cooldown_sec)
+		msg = msg + `（已进入冷却 ${res.cooldown_sec}s）`;
+	res.message = msg;
 	write_status({
 		running: false,
 		kind: kind,
 		source: res.source ?? '',
 		ok: !!res.ok,
 		code: res.code ?? 0,
-		message: res.message ?? '',
+		message: msg,
 		path: res.path ?? '',
 		bytes: res.bytes ?? 0,
+		cooldown_sec: res.cooldown_sec ?? 0,
 		started_at: read_status().started_at ?? now(),
 		finished_at: now()
 	});
@@ -291,12 +367,17 @@ function run_update(kind) {
 
 function main(argv) {
 	let action = (length(argv) > 0) ? argv[0] : '';
+	let force = false;
+	for (let i = 0; i < length(argv ?? []); i++) {
+		if (str(argv[i]) === '--force')
+			force = true;
+	}
 	if (action === 'status') {
 		print(sprintf('%J', read_status()));
 		return 0;
 	}
 	if (action !== 'geoip' && action !== 'geosite' && action !== 'all') {
-		print('用法: geo_update.uc <geoip|geosite|all|status>\n');
+		print('用法: geo_update.uc <geoip|geosite|all|status> [--force]\n');
 		return 2;
 	}
 
@@ -314,8 +395,24 @@ function main(argv) {
 	if (action === 'all') {
 		let started_at = now();
 		write_status({ running: true, kind: 'all', source: '', ok: null, message: 'GeoIP/GeoSite 更新中...', started_at: started_at, finished_at: '' });
-		let r1 = update_file('geoip', 'geoip.dat');
-		let r2 = update_file('geosite', 'geosite.dat');
+		let r1;
+		let r2;
+		let rem1 = backoff_remaining('geoip');
+		let rem2 = backoff_remaining('geosite');
+		if (rem1 > 0 && !force)
+			r1 = { ok: false, code: 29, message: `geoip 更新冷却中，跳过（剩余 ${rem1}s）`, bytes: 0 };
+		else {
+			r1 = update_file('geoip', 'geoip.dat');
+			if (r1.ok) backoff_clear('geoip'); else r1.cooldown_sec = backoff_mark_failure('geoip', r1.message ?? '');
+			if (!r1.ok && r1.cooldown_sec) r1.message = (r1.message ?? '') + `（已进入冷却 ${r1.cooldown_sec}s）`;
+		}
+		if (rem2 > 0 && !force)
+			r2 = { ok: false, code: 29, message: `geosite 更新冷却中，跳过（剩余 ${rem2}s）`, bytes: 0 };
+		else {
+			r2 = update_file('geosite', 'geosite.dat');
+			if (r2.ok) backoff_clear('geosite'); else r2.cooldown_sec = backoff_mark_failure('geosite', r2.message ?? '');
+			if (!r2.ok && r2.cooldown_sec) r2.message = (r2.message ?? '') + `（已进入冷却 ${r2.cooldown_sec}s）`;
+		}
 		let ok = !!(r1.ok && r2.ok);
 		write_status({
 			running: false, kind: 'all',
@@ -329,7 +426,7 @@ function main(argv) {
 		return ok ? 0 : 1;
 	}
 
-	let res = run_update(action);
+	let res = run_update(action, force);
 	print(res.message + '\n');
 	return res.ok ? 0 : 1;
 }

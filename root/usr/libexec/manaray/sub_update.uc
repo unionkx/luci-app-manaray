@@ -7,6 +7,10 @@ import * as uci from 'uci';
 const NAME = 'manaray';
 const RUNTIME_DIR = '/var/etc/manaray';
 const MAX_SUB_BYTES = 2 * 1024 * 1024;
+const STATUS_FILE = '/tmp/manaray-sub-update.json';
+const BACKOFF_FILE = `${RUNTIME_DIR}/sub_backoff.json`;
+const BACKOFF_BASE_SEC = 60;
+const BACKOFF_MAX_SEC = 3600;
 
 const B64_MAP = {
 	A:0,B:1,C:2,D:3,E:4,F:5,G:6,H:7,I:8,J:9,K:10,L:11,M:12,N:13,O:14,P:15,
@@ -37,6 +41,8 @@ function is_http_url(url) {
 	if (type(url) !== 'string')
 		return false;
 	let s = trim(url);
+	if (length(s) > 2048)
+		return false;
 	// 注意：ucode 正则字符类内 \s 会按字面 s 匹配，必须用 POSIX [:space:] 类
 	if (match(s, /^https?:\/\/[^[:space:]'"]+$/) == null)
 		return false;
@@ -72,6 +78,45 @@ function normalize_net(net) {
 }
 
 let dropped_nodes = 0;
+
+const MAX_FIELD_LENS = {
+	remark: 256,
+	address: 253,
+	port: 16,
+	uuid: 128,
+	password: 1024,
+	security_method: 64,
+	encryption: 128,
+	flow: 128,
+	ss_method: 128,
+	network: 32,
+	security: 32,
+	ws_path: 1024,
+	ws_host: 253,
+	grpc_service_name: 256,
+	tls_sni: 253,
+	tls_fp: 64,
+	tls_alpn: 256,
+	reality_pbk: 256,
+	reality_sid: 256,
+	reality_spx: 1024,
+	alter_id: 16
+};
+
+function clip_field(v, maxlen) {
+	let s = str(v ?? '');
+	if (maxlen > 0 && length(s) > maxlen)
+		return substr(s, 0, maxlen);
+	return s;
+}
+
+function sanitize_node_fields(node) {
+	for (let k, maxlen in MAX_FIELD_LENS) {
+		if (node[k] != null)
+			node[k] = clip_field(node[k], maxlen);
+	}
+	return node;
+}
 
 function normalize_sec(sec) {
 	let s = lc(trim(str(sec ?? 'none')));
@@ -372,7 +417,7 @@ function parse_nodes(raw_text) {
 			node = parse_ss(line);
 
 		if (node)
-			push(nodes, node);
+			push(nodes, sanitize_node_fields(node));
 		else if (match(line, /^[A-Za-z][A-Za-z0-9+.\-]*:\/\//) != null)
 			dropped_nodes++;
 	}
@@ -411,11 +456,12 @@ function fetch_subscription(url, sub_id) {
 	let tmp_file = `${RUNTIME_DIR}/sub_${safe_id}.tmp`;
 	let hdr_file = `${RUNTIME_DIR}/sub_${safe_id}.hdr`;
 	let code_file = `${RUNTIME_DIR}/sub_${safe_id}.code`;
-	let has_curl = fs.stat('/usr/bin/curl');
+	let has_curl = fs.stat('/usr/bin/curl') || fs.stat('/bin/curl');
+	let has_wget = fs.stat('/usr/bin/wget') || fs.stat('/bin/wget');
 	let has_uclient = fs.stat('/bin/uclient-fetch') || fs.stat('/usr/bin/uclient-fetch');
 
-	if (!has_curl && !has_uclient)
-		return { ok: false, err: '未检测到 curl 或 uclient-fetch' };
+	if (!has_curl && !has_wget && !has_uclient)
+		return { ok: false, err: '未检测到 curl/wget/uclient-fetch' };
 
 	let current_url = trim(str(url ?? ''));
 	for (let hop = 0; hop <= 5; hop++) {
@@ -442,15 +488,35 @@ function fetch_subscription(url, sub_id) {
 			http_code = int(code_raw);
 			if (http_code != http_code)
 				http_code = 0;
-		} else {
-			// uclient-fetch 不支持安全的手动重定向控制；禁用自动重定向，避免 SSRF 绕过。
+		} else if (has_wget) {
+			// wget: 通过 -S 把响应头写入 stderr（重定向到 hdr_file），--max-redirect=0 禁止自动跟随。
 			let cmd = sprintf(
-				'uclient-fetch -q -T 60 --max-redirect=0 -O %s %s >/dev/null 2>&1',
+				'wget -S --max-redirect=0 -T 60 -O %s %s >%s 2>%s',
 				shell_quote(tmp_file),
-				shell_quote(current_url)
+				shell_quote(current_url),
+				shell_quote(code_file),
+				shell_quote(hdr_file)
 			);
 			rc = system(cmd);
-			// 无法可靠读取状态码；仅在成功下载时视为 200。
+			let hdr = str(fs.readfile(hdr_file) ?? '');
+			let m = match(hdr, /HTTP\/[0-9.]+[[:space:]]+([0-9]{3})/);
+			if (m && m[1] != null)
+				http_code = int(m[1]);
+			if (http_code != http_code)
+				http_code = 0;
+			// wget 返回非 0 也可能是 3xx（因为 max-redirect=0），有 Location 时按重定向处理。
+			if (http_code == 0 && rc === 0)
+				http_code = 200;
+		} else {
+			// uclient-fetch：无可靠头部/状态码控制；禁用自动重定向，避免 SSRF 绕过。
+			// 若服务端返回 3xx，uclient-fetch 可能失败；此时无法安全跟随，返回明确错误。
+			let cmd = sprintf(
+				'uclient-fetch -q -T 60 --max-redirect=0 -O %s %s >/dev/null 2>%s',
+				shell_quote(tmp_file),
+				shell_quote(current_url),
+				shell_quote(hdr_file)
+			);
+			rc = system(cmd);
 			http_code = (rc === 0) ? 200 : 0;
 		}
 
@@ -469,8 +535,14 @@ function fetch_subscription(url, sub_id) {
 			continue;
 		}
 
-		let st = fs.stat(tmp_file);
-		if (rc !== 0 || http_code < 200 || http_code >= 300 || !st || st.type !== 'file' || (st.size ?? 0) === 0 || (st.size ?? 0) > MAX_SUB_BYTES) {
+		// 无 curl/wget 时若被 3xx 拒绝，给出明确提示
+		if (!has_curl && !has_wget && rc !== 0) {
+			for (let f in [tmp_file, hdr_file, code_file]) { if (fs.stat(f)) fs.unlink(f); }
+			return { ok: false, err: '拉取订阅失败（可能遇到重定向；当前系统缺少 curl/wget，无法安全跟随重定向）' };
+		}
+
+		let stf = fs.stat(tmp_file);
+		if (rc !== 0 || http_code < 200 || http_code >= 300 || !stf || stf.type !== 'file' || (stf.size ?? 0) === 0 || (stf.size ?? 0) > MAX_SUB_BYTES) {
 			for (let f in [tmp_file, hdr_file, code_file]) { if (fs.stat(f)) fs.unlink(f); }
 			return { ok: false, err: '拉取订阅失败或内容为空/超限' };
 		}
@@ -495,6 +567,108 @@ function now_timestamp() {
 	if (fs.stat(tmp))
 		fs.unlink(tmp);
 	return ts !== '' ? ts : 'updated';
+}
+
+function now_datetime() {
+	let tmp = `${RUNTIME_DIR}/ts_full.tmp`;
+	fs.mkdir(RUNTIME_DIR, 0o755);
+	let rc = system(`date "+%Y-%m-%d %H:%M:%S" >${shell_quote(tmp)} 2>/dev/null`);
+	let ts = '';
+	if (rc === 0 && fs.stat(tmp))
+		ts = trim(fs.readfile(tmp) ?? '');
+	if (fs.stat(tmp))
+		fs.unlink(tmp);
+	return ts !== '' ? ts : now_timestamp();
+}
+
+function read_sub_status() {
+	let raw = trim(fs.readfile(STATUS_FILE) ?? '');
+	if (raw === '')
+		return { running: false, ok: null, message: '' };
+	try {
+		let obj = json(raw);
+		if (type(obj) !== 'object')
+			return { running: false, ok: null, message: '' };
+		return obj;
+	} catch (e) {
+		return { running: false, ok: null, message: '' };
+	}
+}
+
+function write_sub_status(obj) {
+	let tmp = STATUS_FILE + '.tmp';
+	try { fs.mkdir('/tmp'); } catch (e) { }
+	fs.writefile(tmp, sprintf('%J', obj));
+	fs.rename(tmp, STATUS_FILE);
+}
+
+function read_backoff_state() {
+	let raw = trim(fs.readfile(BACKOFF_FILE) ?? '');
+	if (raw === '')
+		return {};
+	try {
+		let obj = json(raw);
+		return (type(obj) === 'object' && obj != null) ? obj : {};
+	} catch (e) {
+		return {};
+	}
+}
+
+function write_backoff_state(obj) {
+	fs.mkdir(RUNTIME_DIR, 0o755);
+	let tmp = BACKOFF_FILE + '.tmp';
+	fs.writefile(tmp, sprintf('%J', obj ?? {}));
+	fs.rename(tmp, BACKOFF_FILE);
+}
+
+function backoff_key(sub_id) {
+	return (sub_id && sub_id !== '') ? ('sub:' + sub_id) : 'all';
+}
+
+function backoff_remaining(key) {
+	let st = read_backoff_state();
+	let ent = st[key];
+	if (type(ent) !== 'object' || ent == null)
+		return 0;
+	let until = int(ent.next_allowed_at ?? 0);
+	let nowts = time();
+	let rem = until - nowts;
+	return rem > 0 ? rem : 0;
+}
+
+function backoff_mark_failure(key, reason) {
+	let st = read_backoff_state();
+	let ent = (type(st[key]) === 'object' && st[key] != null) ? st[key] : {};
+	let fails = int(ent.fail_count ?? 0) + 1;
+	let delay = BACKOFF_BASE_SEC;
+	for (let i = 1; i < fails && delay < BACKOFF_MAX_SEC; i++)
+		delay = delay * 2;
+	if (delay > BACKOFF_MAX_SEC)
+		delay = BACKOFF_MAX_SEC;
+	let nowts = time();
+	st[key] = {
+		fail_count: fails,
+		last_error: str(reason ?? ''),
+		last_fail_at: nowts,
+		next_allowed_at: nowts + delay
+	};
+	write_backoff_state(st);
+	return delay;
+}
+
+function backoff_clear(key) {
+	let st = read_backoff_state();
+	if (st[key] != null) {
+		delete st[key];
+		write_backoff_state(st);
+	}
+}
+
+function trigger_reload_best_effort() {
+	let cursor = uci.cursor();
+	let enabled = trim(str(cursor.get(NAME, 'global', 'enabled') ?? '0'));
+	if (enabled === '1')
+		system("/etc/init.d/manaray reload >/dev/null 2>&1");
 }
 
 function update_one_sub(cursor, sub_id, sub_cfg) {
@@ -655,28 +829,61 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 function main() {
 	let mode = lc(trim(str(ARGV[0] ?? '')));
 	let target_id = trim(str(ARGV[1] ?? ''));
+	let force = false;
+	for (let i = 0; i < length(ARGV ?? []); i++) {
+		if (str(ARGV[i]) === '--force')
+			force = true;
+	}
+	if (target_id === '--force')
+		target_id = '';
+
+	if (mode === 'status') {
+		print(sprintf('%J', read_sub_status()));
+		return 0;
+	}
+
 	let cursor = uci.cursor();
+	let started_at = now_datetime();
 
 	if (mode === 'update') {
 		if (!is_valid_id(target_id)) {
 			warn('无效的订阅 ID\n');
+			write_sub_status({ running: false, ok: false, code: 2, sub_id: '', count: 0, updated: '', message: '无效的订阅 ID', started_at: started_at, finished_at: now_datetime() });
 			return 2;
 		}
 		let sub_cfg = cursor.get_all(NAME, target_id);
 		if (!sub_cfg || sub_cfg['.type'] !== 'subscribe') {
 			warn('订阅不存在\n');
+			write_sub_status({ running: false, ok: false, code: 2, sub_id: target_id, count: 0, updated: '', message: '订阅不存在', started_at: started_at, finished_at: now_datetime() });
 			return 2;
 		}
-		let res = update_one_sub(cursor, target_id, sub_cfg);
-		if (!res.ok) {
-			warn(res.err + '\n');
+		let bkey = backoff_key(target_id);
+		let rem = backoff_remaining(bkey);
+		if (rem > 0 && !force) {
+			let msg = `订阅更新冷却中，请 ${rem} 秒后重试（可手动强制重试）`;
+			warn(msg + '\n');
+			write_sub_status({ running: false, ok: false, code: 29, sub_id: target_id, count: 0, updated: '', message: msg, cooldown_sec: rem, started_at: started_at, finished_at: now_datetime() });
 			return 1;
 		}
+		write_sub_status({ running: true, ok: null, code: 0, sub_id: target_id, count: 0, updated: '', message: '订阅更新中...', started_at: started_at, finished_at: '' });
+		let res = update_one_sub(cursor, target_id, sub_cfg);
+		if (!res.ok) {
+			let delay = backoff_mark_failure(bkey, res.err);
+			let msg = res.err + `（已进入冷却 ${delay}s）`;
+			warn(msg + '\n');
+			write_sub_status({ running: false, ok: false, code: 1, sub_id: target_id, count: 0, updated: '', message: msg, cooldown_sec: delay, started_at: started_at, finished_at: now_datetime() });
+			return 1;
+		}
+		backoff_clear(bkey);
+		let msg = `订阅更新完成（导入 ${res.count} 个节点）`;
 		print(`imported=${res.count} updated=${res.updated} dropped=${res.dropped ?? 0}\n`);
+		trigger_reload_best_effort();
+		write_sub_status({ running: false, ok: true, code: 0, sub_id: target_id, count: res.count ?? 0, updated: res.updated ?? '', message: msg, started_at: started_at, finished_at: now_datetime() });
 		return 0;
 	}
 
 	if (mode === 'update-all') {
+		write_sub_status({ running: true, ok: null, code: 0, sub_id: '', count: 0, updated: '', message: '全部订阅更新中...', started_at: started_at, finished_at: '' });
 		let subs = [];
 		cursor.foreach(NAME, 'subscribe', function(s) {
 			if (s['.name'] && str(s.enabled ?? '1') !== '0')
@@ -685,23 +892,40 @@ function main() {
 
 		if (length(subs) === 0) {
 			print('no enabled subscriptions\n');
+			write_sub_status({ running: false, ok: true, code: 0, sub_id: '', count: 0, updated: '', message: '没有启用的订阅', started_at: started_at, finished_at: now_datetime() });
 			return 0;
 		}
 
 		let ok_cnt = 0;
 		let fail_cnt = 0;
+		let skip_cnt = 0;
 		for (let item in subs) {
+			let bkey = backoff_key(item.id);
+			let rem = backoff_remaining(bkey);
+			if (rem > 0 && !force) {
+				skip_cnt++;
+				warn(`订阅 ${item.id} 冷却中，跳过（剩余 ${rem}s）\n`);
+				continue;
+			}
 			let res = update_one_sub(cursor, item.id, item.cfg);
-			if (res.ok)
+			if (res.ok) {
+				backoff_clear(bkey);
 				ok_cnt++;
-			else
+			} else {
+				backoff_mark_failure(bkey, res.err);
 				fail_cnt++;
+			}
 		}
-		print(`ok=${ok_cnt} fail=${fail_cnt}\n`);
-		return (ok_cnt > 0 || fail_cnt === 0) ? 0 : 1;
+		let msg = `全部订阅更新完成：成功 ${ok_cnt}，失败 ${fail_cnt}，冷却跳过 ${skip_cnt}`;
+		print(`ok=${ok_cnt} fail=${fail_cnt} skip=${skip_cnt}\n`);
+		if (ok_cnt > 0)
+			trigger_reload_best_effort();
+		let ok = (fail_cnt === 0);
+		write_sub_status({ running: false, ok: ok, code: (ok ? 0 : 1), sub_id: '', count: ok_cnt, updated: now_datetime(), message: msg, started_at: started_at, finished_at: now_datetime() });
+		return (ok_cnt > 0 || (fail_cnt === 0 && skip_cnt === 0)) ? 0 : 1;
 	}
 
-	warn('用法: sub_update.uc <update <sub_id>|update-all>\n');
+	warn('用法: sub_update.uc <update <sub_id>|update-all|status>\n');
 	return 2;
 }
 
