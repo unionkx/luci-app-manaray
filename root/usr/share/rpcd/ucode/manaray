@@ -553,7 +553,7 @@ const methods = {
 			let g = cursor.get_all(NAME, 'global') ?? {};
 			let rules = cursor.get_all(NAME, 'rules') ?? {};
 			let asset_dir = resolve_asset_dir(g);
-			let source = 'v2raya-dist-rules-dat';
+			let source = ALLOWED_GEO_SOURCES[str(rules.geo_source ?? '')] ? str(rules.geo_source) : 'v2raya-dist-rules-dat';
 
 			return {
 				ok: true,
@@ -590,7 +590,8 @@ const methods = {
 	update_geoip: {
 		call: function() {
 			let cursor = uci.cursor();
-			let source = 'v2raya-dist-rules-dat';
+			let rules = cursor.get_all(NAME, 'rules') ?? {};
+			let source = ALLOWED_GEO_SOURCES[str(rules.geo_source ?? '')] ? str(rules.geo_source) : 'v2raya-dist-rules-dat';
 			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
 			let st = parse_json_safe(raw);
 			if (st && st.running) {
@@ -613,7 +614,8 @@ const methods = {
 	update_geosite: {
 		call: function() {
 			let cursor = uci.cursor();
-			let source = 'v2raya-dist-rules-dat';
+			let rules = cursor.get_all(NAME, 'rules') ?? {};
+			let source = ALLOWED_GEO_SOURCES[str(rules.geo_source ?? '')] ? str(rules.geo_source) : 'v2raya-dist-rules-dat';
 
 			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
 			let st = parse_json_safe(raw);

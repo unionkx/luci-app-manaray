@@ -221,9 +221,6 @@ return view.extend({
 			var remark = sec.remark || sec.name || sec['.name'];
 			o.value(sec['.name'], '[' + proto + '] ' + remark);
 		});
-		o.write = function(section_id, value) {
-			uci.set('manaray', section_id, 'current_node', value || '');
-		};
 
 		o = s.taboption('basic', form.ListValue, 'proxy_mode', _('代理接管方式'),
 			_('开启服务后随服务一并生效；none 仅保留 SOCKS5，不接管透明代理；tproxy 支持 TCP/UDP（可选 IPv6）；redirect 仅支持 TCP。'));

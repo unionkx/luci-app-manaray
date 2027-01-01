@@ -72,7 +72,7 @@ return view.extend({
 	render: function(data) {
 		var geoInfo = (data && data[1]) ? data[1] : {};
 		var currentSource = uci.get('manaray', 'rules', 'geo_source') || geoInfo.source || 'v2raya-dist-rules-dat';
-		var supportsGeoIP = true;
+		var supportsGeoIP = !(geoInfo && geoInfo.supports_geoip === false);
 
 		var m = new form.Map('manaray', _('分流规则'),
 			_('配置路由分流模式、自定义域名/IP 列表以及 GeoIP / GeoSite 规则数据更新。'));
