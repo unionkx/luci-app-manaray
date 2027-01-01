@@ -12,6 +12,31 @@ TPROXY_SCRIPT="/usr/libexec/manaray/tproxy.sh"
 GEO_SCRIPT="/usr/libexec/manaray/geo_update.uc"
 CRON_FILE="/etc/crontabs/root"
 CRON_TAG="# manaray-geo-auto-update"
+LOCK_FILE="/var/lock/manaray.init.lock"
+MANARAY_LOCK_DEPTH=0
+
+manaray_lock() {
+	if [ "${MANARAY_LOCK_DEPTH:-0}" -gt 0 ]; then
+		MANARAY_LOCK_DEPTH=$((MANARAY_LOCK_DEPTH + 1))
+		return 0
+	fi
+	mkdir -p /var/lock
+	exec 9>"$LOCK_FILE"
+	if command -v flock >/dev/null 2>&1; then
+		flock -x 9
+	fi
+	MANARAY_LOCK_DEPTH=1
+}
+
+manaray_unlock() {
+	[ "${MANARAY_LOCK_DEPTH:-0}" -gt 0 ] || return 0
+	MANARAY_LOCK_DEPTH=$((MANARAY_LOCK_DEPTH - 1))
+	[ "$MANARAY_LOCK_DEPTH" -eq 0 ] || return 0
+	if command -v flock >/dev/null 2>&1; then
+		flock -u 9 2>/dev/null || true
+	fi
+	exec 9>&- 2>/dev/null || true
+}
 
 update_cron() {
 	local geo_auto geo_interval cron_line tmp_cron
@@ -27,10 +52,10 @@ update_cron() {
 	if [ "$geo_auto" = "1" ]; then
 		case "$geo_interval" in
 			daily)
-				cron_line="0 4 * * * /usr/bin/ucode ${GEO_SCRIPT} all >/dev/null 2>&1 ${CRON_TAG}"
+				cron_line="0 4 * * * nice -n 10 /usr/bin/ucode ${GEO_SCRIPT} all >/dev/null 2>&1 ${CRON_TAG}"
 				;;
 			*)
-				cron_line="0 4 * * 0 /usr/bin/ucode ${GEO_SCRIPT} all >/dev/null 2>&1 ${CRON_TAG}"
+				cron_line="0 4 * * 0 nice -n 10 /usr/bin/ucode ${GEO_SCRIPT} all >/dev/null 2>&1 ${CRON_TAG}"
 				;;
 		esac
 		echo "$cron_line" >> "$tmp_cron"
@@ -44,9 +69,20 @@ apply_tproxy_soon() {
 	# Xray 由 procd 在本脚本返回后拉起，规则须等其监听端口后再下发，避免短暂黑洞
 	local port_hex=""
 	local tport=""
+	local apply_pid_file="${RUNTIME_DIR}/apply_tproxy.pid"
+	local oldpid=""
+	mkdir -p "$RUNTIME_DIR"
+	if [ -f "$apply_pid_file" ]; then
+		oldpid="$(cat "$apply_pid_file" 2>/dev/null)"
+		if [ -n "$oldpid" ] && kill -0 "$oldpid" 2>/dev/null; then
+			return 0
+		fi
+		rm -f "$apply_pid_file"
+	fi
 	config_get tport global tproxy_port "10809"
 	port_hex="$(printf '%04X' "$tport" 2>/dev/null)"
 	(
+		echo "$$" > "$apply_pid_file"
 		i=0
 		while [ "$i" -lt 10 ]; do
 			if [ -n "$port_hex" ] && grep -Eq ":${port_hex} [0-9A-F]+:[0-9A-F]+ 0A" /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
@@ -55,13 +91,15 @@ apply_tproxy_soon() {
 			i=$((i + 1))
 			sleep 1
 		done
-		[ "$(uci -q get ${NAME}.global.enabled)" = "1" ] || exit 0
-		pidof xray >/dev/null 2>&1 || pidof "$(basename "$(uci -q get ${NAME}.global.xray_bin 2>/dev/null || echo /usr/bin/xray)")" >/dev/null 2>&1 || exit 0
+		[ "$(uci -q get ${NAME}.global.enabled)" = "1" ] || { rm -f "$apply_pid_file"; exit 0; }
+		pidof xray >/dev/null 2>&1 || pidof "$(basename "$(uci -q get ${NAME}.global.xray_bin 2>/dev/null || echo /usr/bin/xray)")" >/dev/null 2>&1 || { rm -f "$apply_pid_file"; exit 0; }
 		"$TPROXY_SCRIPT" start >/dev/null 2>&1 || logger -t "$NAME" "透明代理规则应用失败"
+		rm -f "$apply_pid_file"
 	) &
 }
 
 start_service() {
+	manaray_lock
 	local enabled xray_bin asset_dir proxy_mode current_node
 
 	config_load "$NAME"
@@ -85,6 +123,7 @@ start_service() {
 		mv "${RUNTIME_DIR}/crontab.tmp" "$CRON_FILE"
 		/etc/init.d/cron reload >/dev/null 2>&1 || true
 		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+		manaray_unlock
 		return 0
 	fi
 
@@ -93,6 +132,7 @@ start_service() {
 	if [ -z "$current_node" ]; then
 		logger -t "$NAME" "未选择当前节点 (current_node 为空)"
 		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+		manaray_unlock
 		return 1
 	fi
 
@@ -101,6 +141,7 @@ start_service() {
 	if [ ! -x "$xray_bin" ]; then
 		logger -t "$NAME" "未找到可执行 Xray 二进制: ${xray_bin}"
 		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+		manaray_unlock
 		return 1
 	fi
 
@@ -109,12 +150,14 @@ start_service() {
 	if ! /usr/bin/ucode "$GEN_SCRIPT"; then
 		logger -t "$NAME" "配置生成或 xray run -test 校验失败，终止启动"
 		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+		manaray_unlock
 		return 1
 	fi
 
 	if [ ! -s "$CONFIG_FILE" ]; then
 		logger -t "$NAME" "正式配置文件不存在或为空: ${CONFIG_FILE}"
 		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+		manaray_unlock
 		return 1
 	fi
 
@@ -128,19 +171,25 @@ start_service() {
 	procd_close_instance
 
 	if [ "$proxy_mode" = "tproxy" ] || [ "$proxy_mode" = "redirect" ]; then
+		manaray_unlock
 		apply_tproxy_soon
 	else
 		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+		manaray_unlock
 	fi
 }
 
 stop_service() {
+	manaray_lock
 	"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+	manaray_unlock
 }
 
 reload_service() {
+	manaray_lock
 	stop
 	start
+	manaray_unlock
 }
 
 service_triggers() {

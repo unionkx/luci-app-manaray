@@ -20,6 +20,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: LF line endings (.sh/.uc)
+        run: |
+          set -euo pipefail
+          bad=0
+          while IFS= read -r -d '' f; do
+            if grep -l $'\r' "$f" >/dev/null 2>&1; then
+              echo "CRLF detected: $f"
+              bad=1
+            fi
+          done < <(find root -type f \( -name '*.sh' -o -name '*.uc' -o -path 'root/etc/init.d/*' -o -path 'root/etc/uci-defaults/*' -o -path 'root/etc/hotplug.d/firewall/*' -o -path 'root/usr/share/rpcd/ucode/*' \) -print0)
+          [ "$bad" -eq 0 ] || { echo "Please convert files above to LF."; exit 1; }
+
       - name: Shell syntax
         run: |
           set -euo pipefail
@@ -29,6 +41,48 @@ jobs:
           if [ -f root/usr/libexec/manaray/fw4-hook.sh ]; then sh -n root/usr/libexec/manaray/fw4-hook.sh; fi
           sh -n root/usr/libexec/manaray/dep_check.sh
           if [ -f root/etc/hotplug.d/firewall/99-manaray ]; then sh -n root/etc/hotplug.d/firewall/99-manaray; fi
+
+      - name: ucode syntax (best-effort)
+        run: |
+          set -euo pipefail
+          BASE="https://downloads.openwrt.org/releases/25.12.7/packages/x86_64"
+          mkdir -p /tmp/ucode-dl
+          PKG=$(curl -fsSL "${BASE}/" | grep -o 'ucode_[^"]*_x86_64.apk' | head -1 || true)
+          if [ -z "$PKG" ]; then
+            echo "ucode package not found in mirror listing; skipping ucode syntax check"
+            exit 0
+          fi
+          if ! curl -fsSL -o /tmp/ucode-dl/ucode.apk "${BASE}/${PKG}"; then
+            echo "failed to download ucode package; skipping ucode syntax check"
+            exit 0
+          fi
+          rm -rf /tmp/ucode-extract && mkdir -p /tmp/ucode-extract
+          if command -v bsdtar >/dev/null 2>&1; then
+            bsdtar -xf /tmp/ucode-dl/ucode.apk -C /tmp/ucode-extract >/dev/null 2>&1 || true
+          fi
+          if ! find /tmp/ucode-extract -name 'ucode' -type f 2>/dev/null | grep -q .; then
+            sudo apt-get update >/dev/null 2>&1 || true
+            sudo apt-get install -y p7zip-full >/dev/null 2>&1 || true
+            if command -v 7z >/dev/null 2>&1; then
+              7z x -y /tmp/ucode-dl/ucode.apk -o/tmp/ucode-extract >/dev/null 2>&1 || true
+            fi
+          fi
+          UCODE_BIN=""
+          for c in $(find /tmp/ucode-extract -type f \( -name 'ucode' -o -name 'ucode.bin' \) 2>/dev/null); do
+            if [ -x "$c" ] || file "$c" 2>/dev/null | grep -q 'ELF'; then
+              UCODE_BIN="$c"
+              break
+            fi
+          done
+          if [ -z "$UCODE_BIN" ]; then
+            echo "ucode binary not extractable on runner; skipping ucode syntax check"
+            exit 0
+          fi
+          chmod +x "$UCODE_BIN" || true
+          for f in $(find root/usr/libexec/manaray -name '*.uc') root/usr/share/rpcd/ucode/manaray; do
+            echo "check ucode syntax: $f"
+            "$UCODE_BIN" -c "$f"
+          done
 
       - name: JSON syntax
         run: |

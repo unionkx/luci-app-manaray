@@ -90,9 +90,32 @@ function parse_json_safe(raw) {
 	}
 }
 
+function proc_cmdline(pid) {
+	// /proc/<pid>/cmdline 以 NUL 分隔参数
+	let raw = fs.readfile(`/proc/${pid}/cmdline`);
+	if (!raw)
+		return '';
+	return replace(raw, /\0/g, ' ');
+}
+
+function find_process_by_cmdline(needle) {
+	let dirs = fs.lsdir('/proc');
+	if (!dirs)
+		return 0;
+	for (let name in dirs) {
+		let pid = int(name);
+		if (pid <= 0)
+			continue;
+		let cmd = proc_cmdline(pid);
+		if (cmd !== '' && index(cmd, needle) >= 0)
+			return pid;
+	}
+	return 0;
+}
+
 function geo_process_running() {
-	// 避免匹配到检查命令自身
-	return system("ps w 2>/dev/null | grep '/usr/libexec/manaray/geo_update[.]uc' | grep -v grep >/dev/null 2>&1") === 0;
+	// 纯 fs /proc 扫描，避免 fork ps/grep
+	return find_process_by_cmdline('/usr/libexec/manaray/geo_update.uc') > 0;
 }
 
 function redact_sensitive(text) {
@@ -140,25 +163,21 @@ function exec_capture(cmd) {
 }
 
 function find_xray_pid(xray_bin) {
-	// 优先按固定配置路径匹配，避免匹配到自身/包装进程
-	let ps = exec_capture("ps w 2>/dev/null | grep 'xray run -c /var/etc/manaray/config.json' | grep -v grep | awk '{print $1; exit}'");
-	if (ps.code === 0 && ps.output !== '') {
-		let pid = int(ps.output);
-		if (pid > 0)
+	// 纯 fs /proc 扫描，避免每次 status 轮询 fork ps/grep/pidof
+	let dirs = fs.lsdir('/proc');
+	if (!dirs)
+		return 0;
+	for (let name in dirs) {
+		let pid = int(name);
+		if (pid <= 0)
+			continue;
+		let cmd = proc_cmdline(pid);
+		if (cmd === '')
+			continue;
+		if (index(cmd, '/var/etc/manaray/config.json') < 0)
+			continue;
+		if (index(cmd, 'xray') >= 0 || (xray_bin !== '' && index(cmd, xray_bin) >= 0))
 			return pid;
-	}
-	if (xray_bin !== '') {
-		let res = exec_capture('pidof ' + shell_quote(xray_bin) + ' 2>/dev/null');
-		if (res.code === 0 && res.output !== '') {
-			for (let tok in split(res.output, /[[:space:]]+/)) {
-				let pid = int(tok);
-				if (pid <= 0)
-					continue;
-				let cmd = read_file_safe(`/proc/${pid}/cmdline`);
-				if (index(cmd, '/var/etc/manaray/config.json') >= 0)
-					return pid;
-			}
-		}
 	}
 	return 0;
 }
@@ -210,6 +229,41 @@ function trigger_reload_best_effort() {
 }
 
 const methods = {
+	// 轻量摘要：供轮询/探活使用（无 ps/grep fork；仅读 /proc + UCI + 小文件）
+	status_summary: {
+		call: function() {
+			let cursor = uci.cursor();
+			let g = cursor.get_all(NAME, 'global') ?? {};
+			let xray_bin = trim(str(g.xray_bin ?? DEFAULT_XRAY_BIN));
+			if (xray_bin === '')
+				xray_bin = DEFAULT_XRAY_BIN;
+			let pid = find_xray_pid(xray_bin);
+			let current_node_id = trim(str(g.current_node ?? ''));
+			let current_node_label = '';
+			if (current_node_id !== '' && is_valid_id(current_node_id)) {
+				let n = cursor.get_all(NAME, current_node_id);
+				if (n && n['.type'] === 'node') {
+					let proto = uc(str(n.protocol ?? ''));
+					let remark = trim(str(n.remark ?? n.name ?? ''));
+					current_node_label = remark !== '' ? '[' + proto + '] ' + remark : '[' + proto + '] ' + current_node_id;
+				}
+			}
+			let tproxy_state = trim(split(read_file_safe(TPROXY_STATE_FILE), '\n')[0] ?? '');
+			return {
+				running: (pid > 0),
+				pid: pid,
+				enabled: (str(g.enabled ?? '0') === '1'),
+				proxy_mode: lc(str(g.proxy_mode ?? 'tproxy')),
+				tproxy_active: (tproxy_state !== '' && tproxy_state !== 'stopped'),
+				tproxy_mode: tproxy_state || 'stopped',
+				current_node: current_node_id,
+				current_node_label: current_node_label,
+				config_ready: !!fs.stat(CONFIG_JSON),
+				has_gen_error: trim(read_file_safe(GEN_ERR_FILE)) !== ''
+			};
+		}
+	},
+
 	status: {
 		call: function() {
 			let cursor = uci.cursor();
@@ -413,7 +467,7 @@ const methods = {
 					return { ok: true, started: false, running: true, kind: st.kind ?? 'geoip', source: source, message: '已有 Geo 更新任务进行中，请稍候' };
 			}
 
-			system(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geoip${force_arg} >/tmp/manaray-geo-update.log 2>&1 &`);
+			system(`nice -n 10 /usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geoip${force_arg} >/tmp/manaray-geo-update.log 2>&1 &`);
 			return {
 				ok: true,
 				started: true,
@@ -441,7 +495,7 @@ const methods = {
 					return { ok: true, started: false, running: true, kind: st.kind ?? 'geosite', source: source, message: '已有 Geo 更新任务进行中，请稍候' };
 			}
 
-			system(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geosite${force_arg} >/tmp/manaray-geo-update.log 2>&1 &`);
+			system(`nice -n 10 /usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geosite${force_arg} >/tmp/manaray-geo-update.log 2>&1 &`);
 			return {
 				ok: true,
 				started: true,

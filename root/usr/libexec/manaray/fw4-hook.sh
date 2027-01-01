@@ -28,7 +28,8 @@ proxy_mode="$(uci -q get ${NAME}.global.proxy_mode)"
 case "$proxy_mode" in
 	tproxy|redirect)
 		if "$TPROXY_SCRIPT" start >/dev/null 2>&1; then
-			logger -t "$NAME" "fw4 reload: 已恢复 ${proxy_mode} 透明代理规则"
+			# tproxy.sh 内部幂等：已应用且参数未变时不会重建规则，避免 fw4 reload 抖动
+			exit 0
 		else
 			logger -t "$NAME" "fw4 reload: 恢复 ${proxy_mode} 透明代理规则失败"
 			exit 1
