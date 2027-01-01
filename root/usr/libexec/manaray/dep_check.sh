@@ -56,10 +56,15 @@ fi
 
 if [ "$PROXY_MODE" = "tproxy" ]; then
 	for mod in nft_tproxy nft_socket; do
+		case "$mod" in
+			nft_tproxy) pkg="kmod-nft-tproxy" ;;
+			nft_socket) pkg="kmod-nft-socket" ;;
+			*) pkg="kmod-nft-tproxy" ;;
+		esac
 		if [ -d "/sys/module/${mod}" ] || grep -q "^${mod} " /proc/modules 2>/dev/null; then
 			say_ok "内核模块已加载: $mod"
 		else
-			say_warn "内核模块未加载: $mod（TPROXY 可能需要 kmod-${mod/nft_/nft-}）"
+			say_warn "内核模块未加载: $mod（TPROXY 可能需要 $pkg）"
 		fi
 	done
 fi

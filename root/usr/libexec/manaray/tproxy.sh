@@ -43,13 +43,34 @@ validate_cfg() {
 
 cleanup_rules() {
 	command -v nft >/dev/null 2>&1 && nft delete table $NFT_TABLE >/dev/null 2>&1 || true
+	# 状态文件第2/3行为启动时的 mark/路由表，UCI 改过值后靠它才能删净旧规则
+	local saved_mark="" saved_table=""
+	if [ -f "$STATE_FILE" ]; then
+		saved_mark="$(sed -n '2p' "$STATE_FILE" 2>/dev/null)"
+		saved_table="$(sed -n '3p' "$STATE_FILE" 2>/dev/null)"
+	fi
 	if command -v ip >/dev/null 2>&1; then
-		while ip rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" >/dev/null 2>&1; do :; done
-		ip route del local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || true
-		while ip -6 rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" >/dev/null 2>&1; do :; done
-		ip -6 route del local ::/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || true
+		for mk in "$TPROXY_MARK" "$saved_mark"; do
+			[ -n "$mk" ] || continue
+			for tb in "$ROUTE_TABLE" "$saved_table"; do
+				[ -n "$tb" ] || continue
+				while ip rule del fwmark "$mk" table "$tb" >/dev/null 2>&1; do :; done
+				ip route del local 0.0.0.0/0 dev lo table "$tb" >/dev/null 2>&1 || true
+				while ip -6 rule del fwmark "$mk" table "$tb" >/dev/null 2>&1; do :; done
+				ip -6 route del local ::/0 dev lo table "$tb" >/dev/null 2>&1 || true
+			done
+		done
 	fi
 	rm -f "$NFT_FILE" "$STATE_FILE"
+}
+
+write_state() {
+	# $1=mode；状态文件：行1模式（兼容旧读取方），行2 mark，行3路由表
+	{
+		printf '%s\n' "$1"
+		printf '%s\n' "$TPROXY_MARK"
+		printf '%s\n' "$ROUTE_TABLE"
+	} > "$STATE_FILE"
 }
 
 setup_tproxy() {
@@ -113,7 +134,7 @@ EOF
 		cleanup_rules
 		return 1
 	}
-	echo "tproxy" > "$STATE_FILE"
+	write_state "tproxy"
 }
 
 setup_redirect() {
@@ -147,7 +168,7 @@ EOF
 		cleanup_rules
 		return 1
 	}
-	echo "redirect" > "$STATE_FILE"
+	write_state "redirect"
 }
 
 load_cfg
@@ -176,7 +197,7 @@ case "$1" in
 		;;
 	status)
 		if [ -f "$STATE_FILE" ]; then
-			cat "$STATE_FILE"
+			head -n 1 "$STATE_FILE"
 			exit 0
 		else
 			echo "stopped"

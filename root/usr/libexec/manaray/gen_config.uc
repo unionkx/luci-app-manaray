@@ -62,6 +62,76 @@ function is_valid_port(p) {
 	return (p >= 1 && p <= 65535);
 }
 
+function too_long(v, maxlen) {
+	return length(str(v ?? '')) > maxlen;
+}
+
+function validate_node_limits(node) {
+	let checks = [
+		['remark', 256],
+		['address', 253],
+		['uuid', 128],
+		['password', 1024],
+		['security_method', 64],
+		['encryption', 128],
+		['flow', 128],
+		['ss_method', 128],
+		['ws_path', 1024],
+		['ws_host', 253],
+		['grpc_service_name', 256],
+		['tls_sni', 253],
+		['tls_fp', 64],
+		['tls_alpn', 256],
+		['reality_pbk', 256],
+		['reality_sid', 256],
+		['reality_spx', 1024]
+	];
+	for (let c in checks) {
+		let k = c[0];
+		let maxlen = c[1];
+		if (too_long(node[k], maxlen))
+			return `节点字段过长: ${k}（最大 ${maxlen}）`;
+	}
+	return null;
+}
+
+function resolve_asset_dir(dir) {
+	let d = trim(str(dir ?? ''));
+	if (d === '')
+		d = '/usr/share/xray';
+	if ((fs.stat(`${d}/geoip.dat`) && fs.stat(`${d}/geosite.dat`)))
+		return d;
+	if ((fs.stat('/usr/share/v2ray/geoip.dat') && fs.stat('/usr/share/v2ray/geosite.dat')))
+		return '/usr/share/v2ray';
+	return d;
+}
+
+function is_private_host(addr) {
+	let a = lc(trim(str(addr ?? '')));
+	if (a === '')
+		return false;
+	if (index(a, ':') >= 0)
+		return (a === '::1' || match(a, /^(fc|fd|fe8|fe9|fea|feb)/) != null);
+	let m = match(a, /^([0-9]+)\.([0-9]+)\./);
+	if (m != null) {
+		let o1 = int(m[1]);
+		let o2 = int(m[2]);
+		return (o1 === 10 || o1 === 127 || o1 === 0 ||
+			(o1 === 172 && o2 >= 16 && o2 <= 31) ||
+			(o1 === 192 && o2 === 168) ||
+			(o1 === 100 && o2 >= 64 && o2 <= 127) ||
+			(o1 === 169 && o2 === 254) ||
+			o1 >= 224);
+	}
+	if (index(a, '.') < 0)
+		return true;
+	return (match(a, /\.(local|lan|home|internal|intranet)$/) != null);
+}
+
+function chmod600(path) {
+	try { fs.chmod(path, 0o600); } catch (e) { }
+}
+
 function build_stream_settings(node, outbound_mark) {
 	let net = lc(node.network ?? 'tcp');
 	if (net === 'raw' || net === '')
@@ -70,6 +140,13 @@ function build_stream_settings(node, outbound_mark) {
 	let sec = lc(node.security ?? 'none');
 	if (sec === '')
 		sec = 'none';
+	if (sec !== 'none' && sec !== 'tls' && sec !== 'reality')
+		return { err: `不支持的安全方式: ${sec}（仅支持 none/tls/reality）` };
+
+	if (net !== 'tcp' && net !== 'ws' && net !== 'grpc' && net !== 'httpupgrade')
+		return { err: `不支持的传输类型: ${net}（仅支持 tcp/ws/grpc/httpupgrade）` };
+	if (sec === 'reality' && net !== 'tcp' && net !== 'grpc')
+		return { err: 'REALITY 仅支持 tcp/grpc 传输，当前传输组合无效' };
 
 	let stream = {
 		network: net,
@@ -144,11 +221,25 @@ function build_proxy_outbound(node, outbound_mark) {
 	let proto = lc(node.protocol ?? '');
 	let addr = trim(str(node.address ?? ''));
 	let port = to_int(node.port, 0);
+	let limit_err = validate_node_limits(node);
+	if (limit_err)
+		return { err: limit_err };
 
 	if (addr === '')
 		return { err: '当前节点缺少服务器地址 (address)' };
 	if (!is_valid_port(port))
 		return { err: '当前节点端口无效 (需为 1-65535)' };
+
+	{
+		let sec0 = lc(node.security ?? 'none');
+		if ((proto === 'vless' || proto === 'trojan') && (sec0 === '' || sec0 === 'none') && !is_private_host(addr)) {
+			if (proto === 'trojan')
+				return { err: 'Trojan 无 TLS/REALITY 且地址为公网，Xray 将拒绝明文出站，请启用 TLS/REALITY' };
+			let enc0 = lc(trim(str(node.encryption ?? 'none')));
+			if (enc0 === '' || enc0 === 'none')
+				return { err: 'VLESS 无 TLS/REALITY 且未启用 VLESS Encryption、地址为公网，Xray 将拒绝明文出站，请启用 TLS/REALITY' };
+		}
+	}
 
 	let stream_res = build_stream_settings(node, outbound_mark);
 	if (stream_res.err)
@@ -245,6 +336,7 @@ function build_routing(rules_cfg) {
 	let proxy_domain = to_list(rules_cfg.proxy_domain);
 	let proxy_ip = to_list(rules_cfg.proxy_ip);
 	let block_domain = to_list(rules_cfg.block_domain);
+	let block_ip = to_list(rules_cfg.block_ip);
 
 	let r = [
 		{ type: 'field', ip: [ 'geoip:private' ], outboundTag: 'direct' },
@@ -253,6 +345,8 @@ function build_routing(rules_cfg) {
 
 	if (length(block_domain) > 0)
 		push(r, { type: 'field', domain: block_domain, outboundTag: 'block' });
+	if (length(block_ip) > 0)
+		push(r, { type: 'field', ip: block_ip, outboundTag: 'block' });
 	if (length(direct_domain) > 0)
 		push(r, { type: 'field', domain: direct_domain, outboundTag: 'direct' });
 	if (length(direct_ip) > 0)
@@ -263,8 +357,9 @@ function build_routing(rules_cfg) {
 		push(r, { type: 'field', ip: proxy_ip, outboundTag: 'proxy' });
 
 	if (mode === 'gfw') {
-		// GFW 模式：仅按用户配置的代理/直连/拦截规则匹配，其余默认直连。
-		// 不硬编码 geosite:gfw（v2fly geosite 可能不含该分类），避免 xray -test 失败。
+		// GFW 模式：geosite:gfw（当前唯一 Geo 源 v2raya-dist-rules-dat 内置该分类）及
+		// 用户代理列表走代理，其余默认直连。
+		push(r, { type: 'field', domain: [ 'geosite:gfw' ], outboundTag: 'proxy' });
 		push(r, { type: 'field', network: 'tcp,udp', outboundTag: 'direct' });
 	} else if (mode === 'bypass_cn') {
 		push(r, { type: 'field', domain: [ 'geosite:cn' ], outboundTag: 'direct' });
@@ -319,14 +414,14 @@ function main() {
 	}
 
 	let xray_bin = trim(str(g.xray_bin ?? '/usr/bin/xray'));
-	let asset_dir = trim(str(g.asset_dir ?? '/usr/share/xray'));
+	let asset_dir = resolve_asset_dir(g.asset_dir ?? '/usr/share/xray');
 	let socks_port = to_int(g.socks_port, 10808);
 	let tproxy_port = to_int(g.tproxy_port, 10809);
 	let outbound_mark = to_int(g.outbound_mark, 255);
 	let proxy_mode = lc(g.proxy_mode ?? 'tproxy');
-	let loglevel = lc(g.loglevel ?? 'warning');
+	let loglevel = lc(g.loglevel ?? 'error');
 	if (loglevel !== 'debug' && loglevel !== 'info' && loglevel !== 'warning' && loglevel !== 'error' && loglevel !== 'none')
-		loglevel = 'warning';
+		loglevel = 'error';
 	if (proxy_mode !== 'none' && proxy_mode !== 'tproxy' && proxy_mode !== 'redirect')
 		proxy_mode = 'tproxy';
 
@@ -366,9 +461,11 @@ function main() {
 	];
 
 	if (proxy_mode === 'tproxy' || proxy_mode === 'redirect') {
+		let ipv6_proxy = str(g.ipv6_proxy ?? '0') == '1';
 		push(inbounds, {
 			tag: 'transparent-in',
 			port: tproxy_port,
+			listen: (proxy_mode === 'tproxy' && ipv6_proxy) ? '::' : '0.0.0.0',
 			protocol: 'dokodemo-door',
 			settings: {
 				network: (proxy_mode === 'tproxy') ? 'tcp,udp' : 'tcp',
@@ -410,6 +507,7 @@ function main() {
 		write_err(`无法写入临时配置文件: ${TMP_CONFIG_PATH}`);
 		return 1;
 	}
+	chmod600(TMP_CONFIG_PATH);
 
 	let test_cmd = sprintf(
 		'XRAY_LOCATION_ASSET=%s %s run -test -c %s >%s 2>&1',

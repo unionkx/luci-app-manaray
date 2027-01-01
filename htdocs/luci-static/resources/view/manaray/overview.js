@@ -188,7 +188,8 @@ return view.extend({
 			var fresh = self.renderStatusCard(st || {});
 			container.parentNode.replaceChild(fresh, container);
 		}).catch(function(err) {
-			/* keep last rendered status on transient RPC errors */
+			var msg = _('状态查询失败：') + ((err && err.message) || _('未知错误'));
+			ui.addNotification(null, E('p', {}, msg), 'danger');
 		}).finally(function() {
 			pollBusy = false;
 		});
@@ -220,9 +221,6 @@ return view.extend({
 			var remark = sec.remark || sec.name || sec['.name'];
 			o.value(sec['.name'], '[' + proto + '] ' + remark);
 		});
-		o.write = function(section_id, value) {
-			uci.set('manaray', section_id, 'current_node', value || '');
-		};
 
 		o = s.taboption('basic', form.ListValue, 'proxy_mode', _('代理接管方式'),
 			_('开启服务后随服务一并生效；none 仅保留 SOCKS5，不接管透明代理；tproxy 支持 TCP/UDP（可选 IPv6）；redirect 仅支持 TCP。'));
@@ -282,7 +280,7 @@ return view.extend({
 		o.value('warning', 'warning');
 		o.value('error', 'error');
 		o.value('none', 'none');
-		o.default = 'warning';
+		o.default = 'error';
 		o.rmempty = false;
 
 		o = s.taboption('advanced', form.Value, 'tproxy_mark', _('TPROXY 路由标记'));

@@ -11,7 +11,6 @@ const GEN_ERR_FILE = `${RUNTIME_DIR}/gen.err`;
 const TEST_LOG_FILE = `${RUNTIME_DIR}/test.log`;
 const TPROXY_STATE_FILE = `${RUNTIME_DIR}/tproxy.state`;
 const INIT_SCRIPT = '/etc/init.d/manaray';
-const SUB_SCRIPT = '/usr/libexec/manaray/sub_update.uc';
 const GEO_SCRIPT = '/usr/libexec/manaray/geo_update.uc';
 const DEFAULT_XRAY_BIN = '/usr/bin/xray';
 const DEFAULT_ASSET_DIR = '/usr/share/xray';
@@ -35,9 +34,7 @@ const ALLOWED_LOG_FILES = {
 };
 
 const ALLOWED_GEO_SOURCES = {
-	'xray-rules-dat': true,
-	'v2raya-dist-rules-dat': true,
-	'domain-list-community': true
+	'v2raya-dist-rules-dat': true
 };
 
 function str(v) {
@@ -83,6 +80,37 @@ function read_file_safe(path) {
 	return content ?? '';
 }
 
+function parse_json_safe(raw) {
+	if (!raw || trim(str(raw)) === '')
+		return null;
+	try {
+		let obj = json(str(raw));
+		return (type(obj) === 'object') ? obj : null;
+	} catch (e) {
+		return null;
+	}
+}
+
+function geo_process_running() {
+	// 避免匹配到检查命令自身
+	return system("ps w 2>/dev/null | grep '/usr/libexec/manaray/geo_update[.]uc' | grep -v grep >/dev/null 2>&1") === 0;
+}
+
+function redact_sensitive(text) {
+	let s = str(text ?? '');
+	if (s === '')
+		return s;
+	// JSON/配置字段中的敏感值
+	s = replace(s, /("(id|password|publicKey|shortId|spiderX|token|auth|key|pass|passwd)"[[:space:]]*:[[:space:]]*")[^"]*(")/g, '$1***$3');
+	// URL 查询参数中的敏感值
+	s = replace(s, /([?&](token|key|auth|pass|passwd|password|uuid|id)=)[^&[:space:]]*/ig, '$1***');
+	// 常见明文 key=value 形式敏感值（日志）
+	s = replace(s, /((^|[[:space:]])(password|passwd|secret|uuid|token)=)[^[:space:]]*/ig, '$1***');
+	// 订阅分享链接（整条脱敏，避免凭据/UUID 泄露）
+	s = replace(s, /(vmess|vless|trojan|ss):\/\/[^[:space:]]+/ig, '$1://[REDACTED]');
+	return s;
+}
+
 function tail_text(text, max_lines) {
 	if (!text || text === '')
 		return '';
@@ -95,7 +123,11 @@ function tail_text(text, max_lines) {
 }
 
 function exec_capture(cmd) {
-	let tmp_out = `${RUNTIME_DIR}/rpc_cmd.out`;
+	let pid = '';
+	try { pid = fs.readlink('/proc/self') ?? ''; } catch (e) { }
+	if (pid === '' || pid == null)
+		pid = str(time());
+	let tmp_out = `${RUNTIME_DIR}/rpc_cmd.${pid}.out`;
 	fs.mkdir(RUNTIME_DIR, 0o755);
 	let full = sprintf('%s >%s 2>&1', cmd, shell_quote(tmp_out));
 	let code = system(full);
@@ -119,7 +151,7 @@ function find_xray_pid(xray_bin) {
 	if (xray_bin !== '') {
 		let res = exec_capture('pidof ' + shell_quote(xray_bin) + ' 2>/dev/null');
 		if (res.code === 0 && res.output !== '') {
-			for (let tok in split(res.output, /\s+/)) {
+			for (let tok in split(res.output, /[[:space:]]+/)) {
 				let pid = int(tok);
 				if (pid <= 0)
 					continue;
@@ -143,9 +175,9 @@ function resolve_asset_dir(global_cfg) {
 	let dir = trim(str(global_cfg.asset_dir ?? DEFAULT_ASSET_DIR));
 	if (dir === '')
 		dir = DEFAULT_ASSET_DIR;
-	if (fs.stat(`${dir}/geoip.dat`) || fs.stat(`${dir}/geosite.dat`))
+	if (fs.stat(`${dir}/geoip.dat`) && fs.stat(`${dir}/geosite.dat`))
 		return dir;
-	if (fs.stat('/usr/share/v2ray/geoip.dat') || fs.stat('/usr/share/v2ray/geosite.dat'))
+	if (fs.stat('/usr/share/v2ray/geoip.dat') && fs.stat('/usr/share/v2ray/geosite.dat'))
 		return '/usr/share/v2ray';
 	return dir;
 }
@@ -169,22 +201,6 @@ function count_uci_sections(cursor, section_type) {
 	return count;
 }
 
-function normalize_sub_result(sub_id, raw_code, raw_output, cursor) {
-	let sub_cfg = (sub_id && is_valid_id(sub_id)) ? cursor.get_all(NAME, sub_id) : null;
-	let node_count = sub_cfg ? int(sub_cfg.node_count ?? 0) : 0;
-	let updated = sub_cfg ? str(sub_cfg.last_update ?? '') : '';
-	let ok = (raw_code === 0);
-	let msg = ok ? '订阅更新完成' : (raw_output !== '' ? raw_output : '订阅更新失败');
-	msg = replace(msg, /https?:\/\/[^\s'"]+/g, '[REDACTED_URL]');
-	return {
-		ok: ok,
-		code: raw_code,
-		sub_id: sub_id ?? '',
-		count: node_count,
-		updated: updated,
-		message: msg
-	};
-}
 
 function safe_commit(cursor) {
 	let ok = cursor.commit(NAME);
@@ -226,10 +242,10 @@ const methods = {
 			}
 
 			let proxy_mode = lc(str(g.proxy_mode ?? 'tproxy'));
-			let tproxy_state = trim(read_file_safe(TPROXY_STATE_FILE));
+			let tproxy_state = trim(split(read_file_safe(TPROXY_STATE_FILE), '\n')[0] ?? '');
 			let geoip = geo_file_info(`${asset_dir}/geoip.dat`);
 			let geosite = geo_file_info(`${asset_dir}/geosite.dat`);
-			let gen_err = trim(read_file_safe(GEN_ERR_FILE));
+			let gen_err = redact_sensitive(trim(read_file_safe(GEN_ERR_FILE)));
 
 			return {
 				running: running,
@@ -248,9 +264,9 @@ const methods = {
 				current_node: current_node_id,
 				current_node_label: current_node_label,
 				node_count: count_uci_sections(cursor, 'node'),
-				sub_count: count_uci_sections(cursor, 'subscribe'),
 				rule_mode: str(rules.mode ?? 'bypass_cn'),
-				geo_source: str(rules.geo_source ?? 'xray-rules-dat'),
+				geo_source: ALLOWED_GEO_SOURCES[str(rules.geo_source ?? '')] ? str(rules.geo_source) : 'v2raya-dist-rules-dat',
+				flow_offloading: (str(cursor.get('firewall', '@defaults[0]', 'flow_offloading') ?? '0') === '1' || str(cursor.get('firewall', '@defaults[0]', 'flow_offloading_hw') ?? '0') === '1'),
 				geo_auto_update: (str(rules.geo_auto_update ?? '0') === '1'),
 				geo_auto_interval: str(rules.geo_auto_interval ?? 'weekly'),
 				geoip: geoip,
@@ -274,7 +290,7 @@ const methods = {
 			let cmd = '';
 			if (fs.stat('/usr/bin/curl')) {
 				cmd = sprintf(
-					'curl -sS -o /dev/null -w "%%{http_code} %%{time_connect}" --max-time 8 --socks5-hostname 127.0.0.1:%d %s',
+					'curl -sS -o /dev/null -w "%%{http_code} %%{time_total}" --max-time 8 --socks5-hostname 127.0.0.1:%d %s',
 					socks_port,
 					shell_quote(target)
 				);
@@ -302,7 +318,7 @@ const methods = {
 				};
 			}
 
-			let parts = split(res.output, /\s+/);
+			let parts = split(res.output, /[[:space:]]+/);
 			let http_code = int(parts[0] ?? 0);
 			let sec = num(parts[1] ?? 0, 0);
 			let latency_ms = (sec > 0) ? int(sec * 1000) : 0;
@@ -327,22 +343,20 @@ const methods = {
 			let content = '';
 
 			if (key === 'generr') {
-				content = tail_text(read_file_safe(GEN_ERR_FILE), lines);
+				content = redact_sensitive(tail_text(read_file_safe(GEN_ERR_FILE), lines));
 			} else if (key === 'testlog') {
-				content = tail_text(read_file_safe(TEST_LOG_FILE), lines);
+				content = redact_sensitive(tail_text(read_file_safe(TEST_LOG_FILE), lines));
 			} else if (key === 'config') {
 				let raw = read_file_safe(CONFIG_JSON);
 				if (raw !== '') {
-					// 脱敏敏感字段（UUID/密码/REALITY 凭据等）
-					raw = replace(raw, /("(?:id|password|publicKey|shortId|spiderX)"\s*:\s*")[^"]*(")/g, '$1***$2');
-					content = tail_text(raw, lines);
+					content = redact_sensitive(tail_text(raw, lines));
 				}
 			} else if (key === 'xray') {
 				let res = exec_capture(`logread -e xray 2>/dev/null | tail -n ${lines}`);
-				content = res.output;
+				content = redact_sensitive(res.output);
 			} else {
 				let res = exec_capture(`logread -e manaray 2>/dev/null | tail -n ${lines}`);
-				content = res.output;
+				content = redact_sensitive(res.output);
 			}
 
 			return {
@@ -354,6 +368,7 @@ const methods = {
 		}
 	},
 
+	// 兼容保留接口：当前前端未调用（前端使用 tail_log 分标签拉取），保留供外部/旧调用方使用
 	logs: {
 		args: { lines: 'string' },
 		call: function(req) {
@@ -362,10 +377,10 @@ const methods = {
 			let xray_res = exec_capture(`logread -e xray 2>/dev/null | tail -n ${lines}`);
 			return {
 				ok: true,
-				manaray: manaray_res.output,
-				xray: xray_res.output,
-				gen_err: tail_text(read_file_safe(GEN_ERR_FILE), lines),
-				test_log: tail_text(read_file_safe(TEST_LOG_FILE), lines)
+				manaray: redact_sensitive(manaray_res.output),
+				xray: redact_sensitive(xray_res.output),
+				gen_err: redact_sensitive(tail_text(read_file_safe(GEN_ERR_FILE), lines)),
+				test_log: redact_sensitive(tail_text(read_file_safe(TEST_LOG_FILE), lines))
 			};
 		}
 	},
@@ -380,7 +395,9 @@ const methods = {
 			if (action === 'cleanup') {
 				exec_capture(`${shell_quote(INIT_SCRIPT)} stop`);
 				exec_capture('/usr/libexec/manaray/tproxy.sh stop');
-				exec_capture(`rm -f ${shell_quote(RUNTIME_DIR + '/config.json')} ${shell_quote(RUNTIME_DIR + '/config.json.tmp')} ${shell_quote(RUNTIME_DIR + '/config.tmp.json')} ${shell_quote(RUNTIME_DIR + '/config.json.bak')} ${shell_quote(RUNTIME_DIR + '/gen.err')} ${shell_quote(RUNTIME_DIR + '/test.log')} ${shell_quote(RUNTIME_DIR + '/rpc_cmd.out')}`);
+				// 同步清理 Geo 自动更新 cron 残留，下次启动时按 UCI 配置重建
+				system('grep -v "# manaray-geo-auto-update" /etc/crontabs/root > /var/etc/manaray/crontab.tmp 2>/dev/null; mv /var/etc/manaray/crontab.tmp /etc/crontabs/root 2>/dev/null; /etc/init.d/cron reload >/dev/null 2>&1');
+				exec_capture(`rm -f ${shell_quote(RUNTIME_DIR + '/config.json')} ${shell_quote(RUNTIME_DIR + '/config.json.tmp')} ${shell_quote(RUNTIME_DIR + '/config.tmp.json')} ${shell_quote(RUNTIME_DIR + '/config.json.bak')} ${shell_quote(RUNTIME_DIR + '/gen.err')} ${shell_quote(RUNTIME_DIR + '/test.log')} ${shell_quote(RUNTIME_DIR + '/rpc_cmd.out')} ${shell_quote(RUNTIME_DIR)}/rpc_cmd.*.out`);
 				return {
 					ok: true,
 					action: action,
@@ -390,7 +407,7 @@ const methods = {
 			}
 
 			let enabled = trim(str((uci.cursor().get(NAME, 'global', 'enabled')) ?? '0'));
-			if ((action === 'start' || action === 'restart') && enabled !== '1') {
+			if ((action === 'start' || action === 'restart' || action === 'reload') && enabled !== '1') {
 				return {
 					ok: false,
 					action: action,
@@ -437,143 +454,83 @@ const methods = {
 		}
 	},
 
-	update_subscribe: {
-		args: { sub_id: 'string' },
-		call: function(req) {
-			let sub_id = trim(str(req?.args?.sub_id ?? ''));
-			let cursor = uci.cursor();
-
-			if (sub_id !== '') {
-				if (!is_valid_id(sub_id))
-					return { ok: false, code: 1, sub_id: '', count: 0, updated: '', message: '无效的订阅 ID' };
-				let sec = cursor.get_all(NAME, sub_id);
-				if (!sec || sec['.type'] !== 'subscribe')
-					return { ok: false, code: 1, sub_id: sub_id, count: 0, updated: '', message: '订阅不存在' };
-				let res = exec_capture(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update ${shell_quote(sub_id)}`);
-				if (res.code === 0)
-					trigger_reload_best_effort();
-				// sub_update.uc 会提交 UCI，重新读取以返回最新节点数/更新时间
-				let fresh = uci.cursor();
-				return normalize_sub_result(sub_id, res.code, res.output, fresh);
-			}
-
-			let res = exec_capture(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update-all`);
-			if (res.code === 0)
-				trigger_reload_best_effort();
-			return {
-				ok: (res.code === 0),
-				code: res.code,
-				sub_id: '',
-				message: res.output !== '' ? replace(res.output, /https?:\/\/[^\s'"]+/g, '[REDACTED_URL]') : (res.code === 0 ? '全部订阅已更新' : '订阅更新失败')
-			};
-		}
-	},
-
-	clear_sub_nodes: {
-		args: { sub_id: 'string' },
-		call: function(req) {
-			let sub_id = trim(str(req?.args?.sub_id ?? ''));
-			if (!is_valid_id(sub_id))
-				return { ok: false, error: '无效的订阅 ID（不允许为空或非法字符）' };
-
-			let cursor = uci.cursor();
-			let sec = cursor.get_all(NAME, sub_id);
-			if (!sec || sec['.type'] !== 'subscribe')
-				return { ok: false, error: '订阅不存在' };
-
-			let removed = 0;
-			let to_delete = [];
-			cursor.foreach(NAME, 'node', function(s) {
-				if (s.sub_id === sub_id && s['.name'])
-					push(to_delete, s['.name']);
-			});
-
-			for (let name in to_delete) {
-				cursor.delete(NAME, name);
-				removed++;
-			}
-
-			cursor.set(NAME, sub_id, 'node_count', '0');
-			let committed = safe_commit(cursor);
-			if (!committed)
-				return { ok: false, error: 'UCI 提交失败，节点清理结果未保存' };
-
-			trigger_reload_best_effort();
-			return {
-				ok: true,
-				sub_id: sub_id,
-				removed: removed,
-				message: `已清理 ${removed} 个订阅节点`
-			};
-		}
-	},
-
-	check_geo_update: {
+	geo_update_status: {
 		call: function() {
-			let cursor = uci.cursor();
-			let g = cursor.get_all(NAME, 'global') ?? {};
-			let rules = cursor.get_all(NAME, 'rules') ?? {};
-			let asset_dir = resolve_asset_dir(g);
-			let source = lc(str(rules.geo_source ?? 'xray-rules-dat'));
-			if (!ALLOWED_GEO_SOURCES[source])
-				source = 'xray-rules-dat';
-
-			return {
-				ok: true,
-				source: source,
-				supports_geoip: (source !== 'domain-list-community'),
-				supports_geosite: true,
-				geoip: geo_file_info(`${asset_dir}/geoip.dat`),
-				geosite: geo_file_info(`${asset_dir}/geosite.dat`)
-			};
+			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
+			if (raw === '')
+				return { ok: true, running: false, message: '' };
+			let obj = parse_json_safe(raw);
+			if (obj == null)
+				return { ok: true, running: false, message: '' };
+			if (obj.running) {
+				if (!geo_process_running()) {
+					obj.running = false;
+					obj.ok = false;
+					obj.message = obj.message || 'Geo 更新进程已退出，请重试';
+					obj.stale = true;
+				}
+			}
+			obj.ok_status = true;
+			return obj;
 		}
 	},
 
 	update_geoip: {
-		call: function() {
+		args: { force: 'string' },
+		call: function(req) {
+			let force = trim(str(req?.args?.force ?? '0'));
+			let force_arg = (force === '1' || force === 'true') ? ' --force' : '';
 			let cursor = uci.cursor();
-			let source = lc(str(cursor.get(NAME, 'rules', 'geo_source') ?? 'xray-rules-dat'));
-			if (source === 'domain-list-community') {
-				return {
-					ok: false,
-					code: 1,
-					kind: 'geoip',
-					source: source,
-					message: 'domain-list-community 仅支持 GeoSite，不支持更新 GeoIP'
-				};
+			let rules = cursor.get_all(NAME, 'rules') ?? {};
+			let source = ALLOWED_GEO_SOURCES[str(rules.geo_source ?? '')] ? str(rules.geo_source) : 'v2raya-dist-rules-dat';
+			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
+			let st = parse_json_safe(raw);
+			if (st && st.running) {
+				if (geo_process_running())
+					return { ok: true, started: false, running: true, kind: st.kind ?? 'geoip', source: source, message: '已有 Geo 更新任务进行中，请稍候' };
 			}
 
-			let res = exec_capture(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geoip`);
+			system(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geoip${force_arg} >/tmp/manaray-geo-update.log 2>&1 &`);
 			return {
-				ok: (res.code === 0),
-				code: res.code,
+				ok: true,
+				started: true,
+				running: true,
 				kind: 'geoip',
 				source: source,
-				message: res.output !== '' ? res.output : (res.code === 0 ? 'GeoIP 更新完成' : 'GeoIP 更新失败')
+				message: 'GeoIP 更新已启动，请稍候...'
 			};
 		}
 	},
 
 	update_geosite: {
-		call: function() {
+		args: { force: 'string' },
+		call: function(req) {
+			let force = trim(str(req?.args?.force ?? '0'));
+			let force_arg = (force === '1' || force === 'true') ? ' --force' : '';
 			let cursor = uci.cursor();
-			let source = lc(str(cursor.get(NAME, 'rules', 'geo_source') ?? 'xray-rules-dat'));
-			if (!ALLOWED_GEO_SOURCES[source])
-				source = 'xray-rules-dat';
+			let rules = cursor.get_all(NAME, 'rules') ?? {};
+			let source = ALLOWED_GEO_SOURCES[str(rules.geo_source ?? '')] ? str(rules.geo_source) : 'v2raya-dist-rules-dat';
 
-			let res = exec_capture(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geosite`);
+			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
+			let st = parse_json_safe(raw);
+			if (st && st.running) {
+				if (geo_process_running())
+					return { ok: true, started: false, running: true, kind: st.kind ?? 'geosite', source: source, message: '已有 Geo 更新任务进行中，请稍候' };
+			}
+
+			system(`/usr/bin/ucode ${shell_quote(GEO_SCRIPT)} geosite${force_arg} >/tmp/manaray-geo-update.log 2>&1 &`);
 			return {
-				ok: (res.code === 0),
-				code: res.code,
+				ok: true,
+				started: true,
+				running: true,
 				kind: 'geosite',
 				source: source,
-				message: res.output !== '' ? res.output : (res.code === 0 ? 'GeoSite 更新完成' : 'GeoSite 更新失败')
+				message: 'GeoSite 更新已启动，请稍候...'
 			};
 		}
 	}
 };
 
-methods.update_sub = methods.update_subscribe;
 
 return { 'luci.manaray': methods };
 
