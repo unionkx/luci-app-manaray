@@ -5,12 +5,6 @@
 'require ui';
 'require uci';
 
-var callCheckGeoUpdate = rpc.declare({
-	object: 'luci.manaray',
-	method: 'check_geo_update',
-	expect: {}
-});
-
 var callUpdateGeoIP = rpc.declare({
 	object: 'luci.manaray',
 	method: 'update_geoip',
@@ -42,13 +36,12 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			uci.load('manaray'),
-			callCheckGeoUpdate()
+			callGeoUpdateStatus()
 		]);
 	},
 
 	render: function(data) {
 		var geoInfo = (data && data[1]) ? data[1] : {};
-		var currentSource = uci.get('manaray', 'rules', 'geo_source') || geoInfo.source || 'v2raya-dist';
 
 		var m = new form.Map('manaray', _('分流规则'),
 			_('配置路由分流模式、自定义域名/IP 列表以及 GeoIP / GeoSite 规则数据更新。'));
@@ -124,14 +117,13 @@ return view.extend({
 				if (st.running) {
 					setGeoBusy(true, st.message || _('Geo 更新中...'));
 					if (Date.now() > deadline) {
-						setGeoBusy(false, _('更新仍在后台进行，请稍后点击“刷新本地状态”查看结果'));
+						setGeoBusy(false, _('更新仍在后台进行，请稍后刷新页面查看结果'));
 						return;
 					}
 					return new Promise(function(resolve) { window.setTimeout(resolve, 2000); }).then(function() {
 						return pollGeoStatus(deadline);
 					});
 				}
-
 				setGeoBusy(false, st.message || '');
 				if (st.kind) {
 					if (st.ok)
@@ -139,11 +131,6 @@ return view.extend({
 					else if (st.message)
 						ui.addNotification(null, E('p', {}, st.message || _('Geo 更新失败')), 'danger');
 				}
-				return callCheckGeoUpdate().then(function(info) {
-					var src = (info && info.source) || currentSource;
-					if (info && info.geoip)
-						statusText.textContent = (statusText.textContent ? statusText.textContent + ' · ' : '') + _('GeoIP/GeoSite 状态已刷新');
-				}).catch(function() {});
 			}).catch(function(err) {
 				setGeoBusy(false, _('查询更新状态失败：') + (err && err.message ? err.message : String(err)));
 			});
@@ -175,38 +162,20 @@ return view.extend({
 			'click': ui.createHandlerFn(this, function() { return startGeoUpdate('geosite'); })
 		}, _('更新 GeoSite'));
 
-		var checkBtn = E('button', {
-			'class': 'btn cbi-button',
-			'click': ui.createHandlerFn(this, function() {
-				checkBtn.disabled = true;
-				return callCheckGeoUpdate().then(function(res) {
-					var src = (res && res.source) || currentSource;
-					var ipOk = !!(res && res.supports_geoip);
-					ui.addNotification(null, E('p', {},
-						_('当前源：') + src + ' · ' +
-						_('支持 GeoIP：') + (ipOk ? _('是') : _('否')) + ' · ' +
-						_('支持 GeoSite：') + _('是')), 'info');
-				}).finally(function() {
-					checkBtn.disabled = false;
-				});
-			})
-		}, _('刷新本地状态'));
-
-		var assetDir = geoInfo.asset_dir || uci.get('manaray', 'global', 'asset_dir') || '/usr/share/xray';
+		var assetDir = uci.get('manaray', 'global', 'asset_dir') || '/usr/share/xray';
 		var geoCard = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('Geo 操作与目录状态')),
-			E('p', { 'class': 'cbi-map-descr' },
-				_('目标目录：') + assetDir),
+			E('h3', {}, _('Geo 操作')),
+			E('p', { 'class': 'cbi-map-descr' }, _('目标目录：') + assetDir),
 			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, [
 				ipBtn,
 				siteBtn,
-				checkBtn,
 				statusText
 			])
 		]);
 
-		if (geoInfo && geoInfo.status && geoInfo.status.running) {
-			setGeoBusy(true, geoInfo.status.message || _('Geo 更新中...'));
+		var st = (geoInfo && geoInfo.status) || {};
+		if (st.running) {
+			setGeoBusy(true, st.message || _('Geo 更新中...'));
 			pollGeoStatus(Date.now() + 150000);
 		}
 
@@ -220,8 +189,6 @@ return view.extend({
 				});
 				document.head.appendChild(cssLink);
 			}
-			return Promise.resolve(mapEl);
-		}).then(function(mapEl) {
 			return E('div', { 'class': 'manaray-rules-wrap manaray-view' }, [
 				mapEl,
 				geoCard

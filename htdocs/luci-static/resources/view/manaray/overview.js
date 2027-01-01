@@ -173,9 +173,7 @@ return view.extend({
 		}
 
 		return E('div', { 'class': 'cbi-section', 'id': 'manaray-status-section' }, [
-			E('div', { 'class': 'alert-message warning' },
-				_('使用 TPROXY 透明代理时，请在防火墙中关闭软件/硬件 Flow Offloading；REDIRECT 仅适用于 TCP，不承诺 UDP/IPv6。')
-			),
+
 			E('h3', {}, _('服务状态')),
 			E('table', { 'class': 'table' }, rows),
 			E('div', { 'class': 'cbi-page-actions manaray-status-actions', 'style': 'border-top:0;padding-top:0' }, [
@@ -308,4 +306,5 @@ return view.extend({
 		});
 	}
 });
+
 
