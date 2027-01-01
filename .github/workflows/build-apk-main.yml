@@ -1,10 +1,16 @@
-name: Build APK
+name: Build APK main
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Create GitHub Release (正式版)'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,6 +25,7 @@ env:
 jobs:
   build-apk:
     name: Build APK
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -32,12 +39,40 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y curl rsync zstd fakeroot
 
+      - name: Cache OpenWrt SDK
+        id: cache-sdk
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/${{ env.SDK_TAR_NAME }}
+            /tmp/sha256sums
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-${{ env.SDK_ARCH_DIR }}-${{ env.SDK_TAR_NAME }}
+
       - name: Download OpenWrt SDK (for apk tool)
+        if: steps.cache-sdk.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          BASE="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
-          curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o /tmp/sha256sums "${BASE}/sha256sums"
-          curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o "/tmp/${SDK_TAR_NAME}" "${BASE}/${SDK_TAR_NAME}"
+          BASES=(
+            "https://mirrors.ustc.edu.cn/openwrt/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
+            "https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
+            "https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
+          )
+          ok=0
+          for BASE in "${BASES[@]}"; do
+            echo "Trying: ${BASE}"
+            rm -f /tmp/sha256sums "/tmp/${SDK_TAR_NAME}"
+            if curl -fL --retry 2 --retry-delay 3 --connect-timeout 20 --max-time 600 -o /tmp/sha256sums "${BASE}/sha256sums" \
+              && curl -fL --retry 2 --retry-delay 3 --connect-timeout 20 --max-time 600 -o "/tmp/${SDK_TAR_NAME}" "${BASE}/${SDK_TAR_NAME}"; then
+              ok=1
+              break
+            fi
+            echo "Download failed from ${BASE}, trying next mirror..."
+          done
+          [ "$ok" = "1" ] || { echo "All SDK download sources failed"; exit 1; }
+
+      - name: Extract OpenWrt SDK
+        run: |
+          set -euo pipefail
           (cd /tmp && grep "${SDK_TAR_NAME}" sha256sums | sed 's/ \*/  /' | sha256sum -c -)
           mkdir -p "${GITHUB_WORKSPACE}/sdk"
           tar --use-compress-program=zstd -xf "/tmp/${SDK_TAR_NAME}" -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
@@ -66,14 +101,9 @@ jobs:
           if [ -f "${PKGROOT}/etc/hotplug.d/firewall/99-manaray" ]; then
             chmod 755 "${PKGROOT}/etc/hotplug.d/firewall/99-manaray"
           fi
-          if [ -f "${PKGROOT}/usr/share/rpcd/ucode/manaray" ]; then
-            chmod 755 "${PKGROOT}/usr/share/rpcd/ucode/manaray"
-          fi
 
           VER=$(sed -n 's/^PKG_VERSION:=//p' "${SRC}/Makefile" | head -n1)
-          REL=$(sed -n 's/^PKG_RELEASE:=//p' "${SRC}/Makefile" | head -n1)
           [ -n "$VER" ] || { echo "PKG_VERSION missing"; exit 1; }
-          [ -n "$REL" ] || REL=1
           # APK version must start with a digit; strip ice/ice2 prefix or suffix for internal version.
           APK_VER="$VER"
           case "$APK_VER" in
@@ -103,23 +133,37 @@ jobs:
 
           fakeroot "$APK" mkpkg \
             --info "name:${PKG_NAME}" \
-            --info "version:${APK_VER}-r${REL}" \
+            --info "version:${APK_VER}" \
             --info "description:ManaRay Xray client for LuCI (OpenWrt 25.12) ${VER}" \
             --info "arch:noarch" \
-            --info "license:AGPL-3.0-only" \
+            --info "license:Apache-2.0" \
             --info "origin:github.com/unionkx/manaray" \
             --info "url:https://github.com/unionkx/manaray" \
-            --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci ip-full kmod-nft-tproxy curl ca-bundle" \
+            --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci ip-full kmod-nft-tproxy kmod-nft-socket curl ca-bundle" \
             --files "$PKGROOT" \
             --script "post-install:${GITHUB_WORKSPACE}/pkg-scripts/post-install" \
-            --output "${DIST}/${PKG_NAME}_${VER}-r${REL}_all.apk"
+            --output "${DIST}/${PKG_NAME}_${VER}_all.apk"
 
           ls -la "${DIST}/"
-          (cd "${DIST}" && sha256sum * > sha256sums.txt)
+          (cd "${DIST}" && sha256sum ./*.apk > sha256sums.txt && sha256sum -c sha256sums.txt)
+          echo "PKG_VER=$VER" >> "$GITHUB_ENV"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: luci-app-manaray-ice
+          name: luci-app-manaray-main
           path: dist/*
           if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: ${{ github.event.inputs.publish_release == 'true' }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.PKG_VER }}
+          name: ManaRay ${{ env.PKG_VER }}
+          prerelease: false
+          generate_release_notes: true
+          overwrite_files: true
+          files: |
+            dist/*.apk
+            dist/sha256sums.txt
