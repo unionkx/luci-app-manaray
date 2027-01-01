@@ -24,9 +24,15 @@ function shell_quote(s) {
 	return "'" + replace(str(s), /'/g, "'\\''") + "'";
 }
 
+function is_valid_abs_path(s) {
+	return (type(s) === 'string' && match(s, /^\/[A-Za-z0-9_\/.\-]+$/) != null);
+}
+
 function resolve_asset_dir(cursor) {
 	let dir = trim(str((cursor.get(NAME, 'global', 'asset_dir')) ?? DEFAULT_ASSET_DIR));
-	return dir !== '' ? dir : DEFAULT_ASSET_DIR;
+	if (dir === '' || !is_valid_abs_path(dir))
+		dir = DEFAULT_ASSET_DIR;
+	return dir;
 }
 
 function resolve_source(cursor) {

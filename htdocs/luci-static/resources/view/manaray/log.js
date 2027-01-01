@@ -96,60 +96,34 @@ return view.extend({
 		var tabButtons = {};
 
 		function redactConfig(text) {
-		if (text === '' || text === _('暂无日志输出'))
-			return text;
-		let obj;
-		try {
-			obj = JSON.parse(text);
-		} catch (e) {
-			return text;
-		}
-		// Strip sensitive fields from config
-		if (obj && typeof obj === 'object' && obj.constructor === Object) {
-			// Remove UUIDs, passwords, REALITY keys from proxy outbounds
-			if (obj.outbounds && Array.isArray(obj.outbounds)) {
-				obj.outbounds = obj.outbounds.map(function(o) {
-					let result = { tag: o.tag, protocol: o.protocol };
-					if (o.protocol === 'vmess' && o.settings) {
-						result.settings = {
-							address: o.settings.address,
-							port: o.settings.port,
-							id: '*****REDACTED*****',
-							alterId: o.settings.alterId,
-							security: o.settings.security
-						};
-					} else if (o.protocol === 'vless' && o.settings) {
-						result.settings = {
-							address: o.settings.address,
-							port: o.settings.port,
-							id: '*****REDACTED*****',
-							encryption: o.settings.encryption
-						};
-					} else if (o.protocol === 'trojan' && o.settings) {
-						result.settings = {
-							address: o.settings.address,
-							port: o.settings.port,
-							password: '*****REDACTED*****'
-						};
-					} else if (o.protocol === 'shadowsocks' && o.settings) {
-						result.settings = {
-							address: o.settings.address,
-							port: o.settings.port,
-							method: o.settings.method,
-							password: '*****REDACTED*****'
-						};
-					} else if (o.streamSettings && o.streamSettings.realitySettings) {
-						// publicKey is public by nature; spiderX/shortId are not RPC credentials.
-						result.streamSettings = o.streamSettings;
-					} else if (o.protocol === 'freedom' || o.protocol === 'blackhole') {
-						result.settings = o.settings;
-					}
-					return result;
-				});
+			if (text === '' || text === _('暂无日志输出'))
+				return text;
+			var obj;
+			try {
+				obj = JSON.parse(text);
+			} catch (e) {
+				return text;
 			}
+			try {
+				if (obj && Array.isArray(obj.outbounds)) {
+					obj.outbounds.forEach(function(o) {
+						if (!o || !o.settings)
+							return;
+						if (o.settings.id != null) o.settings.id = '*****REDACTED*****';
+						if (o.settings.password != null) o.settings.password = '*****REDACTED*****';
+						if (o.settings.uuid != null) o.settings.uuid = '*****REDACTED*****';
+					});
+					obj.outbounds.forEach(function(o) {
+						var rs = o && o.streamSettings && o.streamSettings.realitySettings;
+						if (rs && typeof rs === 'object') {
+							if (rs.shortId != null) rs.shortId = '*****REDACTED*****';
+							if (rs.spiderX != null) rs.spiderX = '*****REDACTED*****';
+						}
+					});
+				}
+			} catch (e2) { /* keep original parsed object */ }
+			return JSON.stringify(obj, null, 2);
 		}
-		return JSON.stringify(obj);
-	}
 
 function loadLog(key) {
 			currentKey = key;

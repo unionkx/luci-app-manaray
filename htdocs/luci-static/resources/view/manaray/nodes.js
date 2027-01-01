@@ -21,7 +21,7 @@ return view.extend({
 		var self = this;
 
 		var m = new form.Map('manaray', _('节点管理'),
-			_('维护手动添加或订阅导入的 Xray 出站节点（使用扁平 settings 格式，兼容 Xray v26.11.9及更新版本）。'));
+			_('维护手动添加的 Xray 出站节点（使用扁平 settings 格式，兼容 Xray v26.11.9及更新版本）。'));
 
 		var s = m.section(form.GridSection, 'node', _('节点列表'));
 		s.anonymous = true;
@@ -37,6 +37,11 @@ return view.extend({
 		o = s.option(form.Value, 'remark', _('备注'));
 		o.placeholder = _('例如：香港节点');
 		o.rmempty = false;
+		o.validate = function(section_id, value) {
+			if (value && String(value).length > 128)
+				return _('备注过长（最多 128 字符）');
+			return true;
+		};
 
 		o = s.option(form.ListValue, 'protocol', _('协议'));
 		o.value('vmess', 'VMess');
@@ -49,6 +54,12 @@ return view.extend({
 		o = s.option(form.Value, 'address', _('服务器地址'));
 		o.placeholder = 'example.com';
 		o.rmempty = false;
+		o.validate = function(section_id, value) {
+			var v = String(value || '').trim();
+			if (v.length > 253) return _('服务器地址过长');
+			if (v && !/^[A-Za-z0-9._:\\[\\]-]+$/.test(v)) return _('服务器地址包含非法字符');
+			return true;
+		};
 
 		o = s.option(form.Value, 'port', _('端口'));
 		o.datatype = 'port';
@@ -216,6 +227,7 @@ return view.extend({
 				'class': 'btn cbi-button cbi-button-apply',
 				'disabled': (cur === section_id),
 				'click': ui.createHandlerFn(this, function() {
+					btn.disabled = true;
 					return callSetCurrentNode(section_id).then(function(res) {
 						if (res && res.ok) {
 							ui.addNotification(null, E('p', {}, _('已切换当前节点')), 'info');
@@ -228,6 +240,10 @@ return view.extend({
 							});
 						}
 						ui.addNotification(null, E('p', {}, _('切换节点失败：') + ((res && res.message) || '')), 'danger');
+					}).catch(function(err) {
+						ui.addNotification(null, E('p', {}, _('切换节点失败：') + ((err && err.message) || String(err))), 'danger');
+					}).finally(function() {
+						btn.disabled = false;
 					});
 				})
 			}, (cur === section_id) ? _('当前') : _('设为当前'));
@@ -251,3 +267,7 @@ return view.extend({
 		});
 	}
 });
+
+
+
+

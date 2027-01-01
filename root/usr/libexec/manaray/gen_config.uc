@@ -35,24 +35,34 @@ function to_bool(val) {
 	return (val === '1' || val === 1 || val === true || val === 'true' || val === 'yes');
 }
 
-function to_list(val) {
+function clamp_str(v, maxlen) {
+	let s = trim(str(v ?? ''));
+	if (maxlen > 0 && length(s) > maxlen)
+		return substr(s, 0, maxlen);
+	return s;
+}
+
+function to_list(val, max_items, max_item_len) {
+	let limit_items = (max_items > 0) ? max_items : 256;
+	let limit_len = (max_item_len > 0) ? max_item_len : 1024;
+	let res = [];
+	let push_item = function(item) {
+		if (length(res) >= limit_items)
+			return;
+		let s = clamp_str(item, limit_len);
+		if (s !== '') push(res, s);
+	};
+
 	if (type(val) === 'array') {
-		let res = [];
-		for (let item in val) {
-			let s = trim(str(item ?? ''));
-			if (s !== '') push(res, s);
-		}
+		for (let item in val)
+			push_item(item);
 		return res;
 	}
 	if (type(val) === 'string') {
-		let res = [];
-		for (let item in split(val, /[\r\n,]+/)) {
-			let s = trim(item);
-			if (s !== '') push(res, s);
-		}
-		return res;
+		for (let item in split(val, /[\r\n,]+/))
+			push_item(item);
 	}
-	return [];
+	return res;
 }
 
 function is_valid_port(p) {
@@ -64,13 +74,13 @@ function shell_quote(s) {
 }
 
 function build_stream_settings(node, outbound_mark) {
-	let net = lc(node.network ?? 'tcp');
+	let net = lc(clamp_str(node.network, 32));
 	/* Canonical transport name since Xray 25.x is "raw"; "tcp" remains
 	 * accepted as an alias on 26.11.9, but emit the canonical name. */
 	if (net === '' || net === 'tcp' || net === 'raw')
 		net = 'raw';
 
-	let sec = lc(node.security ?? 'none');
+	let sec = lc(clamp_str(node.security, 32));
 	if (sec === '')
 		sec = 'none';
 
@@ -83,20 +93,22 @@ function build_stream_settings(node, outbound_mark) {
 	};
 
 	if (net === 'ws') {
-		let ws_path = (node.ws_path != null && node.ws_path !== '') ? node.ws_path : '/';
+		let ws_path = clamp_str(node.ws_path, 2048) || '/';
 		let ws_obj = { path: ws_path };
-		if (node.ws_host != null && node.ws_host !== '')
-			ws_obj.headers = { Host: node.ws_host };
+		let ws_host = clamp_str(node.ws_host, 253);
+		if (ws_host !== '')
+			ws_obj.headers = { Host: ws_host };
 		stream.wsSettings = ws_obj;
 	} else if (net === 'httpupgrade') {
-		let hu_path = (node.ws_path != null && node.ws_path !== '') ? node.ws_path : '/';
+		let hu_path = clamp_str(node.ws_path, 2048) || '/';
 		let hu_obj = { path: hu_path };
-		if (node.ws_host != null && node.ws_host !== '')
-			hu_obj.host = node.ws_host;
+		let hu_host = clamp_str(node.ws_host, 253);
+		if (hu_host !== '')
+			hu_obj.host = hu_host;
 		stream.httpupgradeSettings = hu_obj;
 	} else if (net === 'grpc') {
 		stream.grpcSettings = {
-			serviceName: node.grpc_service_name ?? ''
+			serviceName: clamp_str(node.grpc_service_name, 256)
 		};
 	}
 
@@ -104,9 +116,9 @@ function build_stream_settings(node, outbound_mark) {
 		let tls_obj = {
 			allowInsecure: to_bool(node.tls_insecure)
 		};
-		let sni = trim(str(node.tls_sni ?? ''));
+		let sni = clamp_str(node.tls_sni, 253);
 		if (sni === '') {
-			let addr = trim(str(node.address ?? ''));
+			let addr = clamp_str(node.address, 253);
 			let is_ipv4 = match(addr, /^[0-9]+(\.[0-9]+){3}$/) != null;
 			let is_ipv6 = index(addr, ':') >= 0;
 			if (addr !== '' && !is_ipv4 && !is_ipv6)
@@ -114,29 +126,32 @@ function build_stream_settings(node, outbound_mark) {
 		}
 		if (sni !== '')
 			tls_obj.serverName = sni;
-		if (node.tls_fp != null && node.tls_fp !== '')
-			tls_obj.fingerprint = node.tls_fp;
-		let alpn = to_list(node.tls_alpn);
+		let fp = clamp_str(node.tls_fp, 64);
+		if (fp !== '')
+			tls_obj.fingerprint = fp;
+		let alpn = to_list(node.tls_alpn, 16, 64);
 		if (length(alpn) > 0)
 			tls_obj.alpn = alpn;
 		stream.tlsSettings = tls_obj;
 	} else if (sec === 'reality') {
-		let pbk = trim(str(node.reality_pbk ?? ''));
+		let pbk = clamp_str(node.reality_pbk, 128);
 		if (pbk === '')
 			return { err: 'REALITY 节点缺少必填字段 publicKey (reality_pbk)' };
 
 		let reality_obj = {
 			show: false,
 			publicKey: pbk,
-			fingerprint: (node.tls_fp != null && node.tls_fp !== '') ? node.tls_fp : 'chrome'
+			fingerprint: clamp_str(node.tls_fp, 64) || 'chrome'
 		};
-		let sni = node.tls_sni ?? '';
+		let sni = clamp_str(node.tls_sni, 253);
 		if (sni !== '')
 			reality_obj.serverName = sni;
-		if (node.reality_sid != null && node.reality_sid !== '')
-			reality_obj.shortId = node.reality_sid;
-		if (node.reality_spx != null && node.reality_spx !== '')
-			reality_obj.spiderX = node.reality_spx;
+		let sid = clamp_str(node.reality_sid, 128);
+		if (sid !== '')
+			reality_obj.shortId = sid;
+		let spx = clamp_str(node.reality_spx, 256);
+		if (spx !== '')
+			reality_obj.spiderX = spx;
 		stream.realitySettings = reality_obj;
 	}
 
@@ -144,12 +159,14 @@ function build_stream_settings(node, outbound_mark) {
 }
 
 function build_proxy_outbound(node, outbound_mark) {
-	let proto = lc(node.protocol ?? '');
-	let addr = trim(str(node.address ?? ''));
+	let proto = lc(clamp_str(node.protocol, 32));
+	let addr = clamp_str(node.address, 253);
 	let port = to_int(node.port, 0);
 
 	if (addr === '')
 		return { err: '当前节点缺少服务器地址 (address)' };
+	if (length(addr) > 253 || match(addr, /^[A-Za-z0-9._:\[\]-]+$/) == null)
+		return { err: '当前节点服务器地址格式无效' };
 	if (!is_valid_port(port))
 		return { err: '当前节点端口无效 (需为 1-65535)' };
 
@@ -164,7 +181,7 @@ function build_proxy_outbound(node, outbound_mark) {
 	};
 
 	if (proto === 'vmess') {
-		let uuid = trim(str(node.uuid ?? ''));
+		let uuid = clamp_str(node.uuid, 128);
 		if (uuid === '')
 			return { err: 'VMess 节点缺少必填字段 UUID' };
 
@@ -175,19 +192,20 @@ function build_proxy_outbound(node, outbound_mark) {
 			port: port,
 			id: uuid,
 			alterId: to_int(node.alter_id, 0),
-			security: (node.security_method != null && node.security_method !== '') ? node.security_method : 'auto'
+			security: clamp_str(node.security_method, 32) || 'auto'
 		};
 	} else if (proto === 'vless') {
-		let uuid = trim(str(node.uuid ?? ''));
+		let uuid = clamp_str(node.uuid, 128);
 		if (uuid === '')
 			return { err: 'VLESS 节点缺少必填字段 UUID' };
 
 		let user = {
 			id: uuid,
-			encryption: (node.encryption != null && node.encryption !== '') ? node.encryption : 'none'
+			encryption: clamp_str(node.encryption, 64) || 'none'
 		};
-		if (node.flow != null && node.flow !== '')
-			user.flow = node.flow;
+		let flow = clamp_str(node.flow, 64);
+		if (flow !== '')
+			user.flow = flow;
 
 		outbound.settings = {
 			address: addr,
@@ -198,7 +216,7 @@ function build_proxy_outbound(node, outbound_mark) {
 		if (user.flow != null && user.flow !== '')
 			outbound.settings.flow = user.flow;
 	} else if (proto === 'trojan') {
-		let pwd = str(node.password ?? '');
+		let pwd = clamp_str(node.password, 256);
 		if (pwd === '')
 			return { err: 'Trojan 节点缺少必填字段 password' };
 
@@ -208,8 +226,8 @@ function build_proxy_outbound(node, outbound_mark) {
 			password: pwd
 		};
 	} else if (proto === 'shadowsocks') {
-		let pwd = str(node.password ?? '');
-		let method = trim(str(node.ss_method ?? ''));
+		let pwd = clamp_str(node.password, 256);
+		let method = clamp_str(node.ss_method, 64);
 		if (pwd === '' || method === '')
 			return { err: 'Shadowsocks 节点缺少必填字段 method 或 password' };
 
