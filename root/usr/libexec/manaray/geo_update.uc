@@ -25,22 +25,6 @@ function str(v) {
 		return '';
 	return '' + v;
 }
-function trim(s) {
-	return replace(str(s), /^[ \t\r\n]+|[ \t\r\n]+$/g, '');
-}
-function lower(s) {
-	s = str(s);
-	let out = '';
-	for (let i = 0; i < length(s); i++) {
-		let ch = substr(s, i, 1);
-		let code = ord(ch);
-		if (code >= 65 && code <= 90)
-			out += chr(code + 32);
-		else
-			out += ch;
-	}
-	return out;
-}
 function shell_quote(s) {
 	return "'" + replace(str(s), /'/g, "'\\''") + "'";
 }
@@ -227,7 +211,7 @@ function compute_sha256(path) {
 		if (res.code === 0) {
 			let tok = split(res.output, /[[:space:]]+/)[0] ?? '';
 			if (match(tok, /^[0-9a-fA-F]{64}$/) != null)
-				return lower(tok);
+				return lc(tok);
 		}
 	}
 	return null;
@@ -240,7 +224,7 @@ function verify_sha256(url, local_path) {
 		return false;
 	let raw = trim(fs.readfile(sum_path) ?? '');
 	try { fs.unlink(sum_path); } catch (e) { }
-	let expect = lower(split(raw, /[[:space:]]+/)[0] ?? '');
+	let expect = lc(split(raw, /[[:space:]]+/)[0] ?? '');
 	if (match(expect, /^[0-9a-f]{64}$/) == null)
 		return false;
 	let actual = compute_sha256(local_path);
