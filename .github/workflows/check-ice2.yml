@@ -2,7 +2,7 @@ name: Check ice2
 on:
   push:
     branches:
-      - ice22
+      - ice2
   pull_request:
     branches:
       - ice2
@@ -105,7 +105,7 @@ jobs:
           m = re.search(r'^LUCI_DEPENDS:=(.*)$', mk, re.M)
           assert m, 'LUCI_DEPENDS not found'
           deps_mk = {t.lstrip('+') for t in m.group(1).split() if t}
-          wf = pathlib.Path('.github/workflows/build-apk-ice.yml').read_text()
+          wf = pathlib.Path('.github/workflows/build-apk-ice2.yml').read_text()
           m2 = re.search(r'"depends:([^"]+)"', wf)
           assert m2, 'workflow depends not found'
           deps_wf = set(m2.group(1).split())
