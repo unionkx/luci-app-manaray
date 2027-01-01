@@ -106,17 +106,10 @@ return view.extend({
 				var enabled = !!(st && st.enabled);
 				var action = (enabled || running) ? 'stop' : 'start';
 				toggleBtn.disabled = true;
-				var prep = Promise.resolve();
-				if (action === 'start' && !enabled) {
-					uci.set('manaray', 'global', 'enabled', '1');
-					prep = uci.save().then(function() { return uci.apply('manaray'); }).catch(function() { return uci.apply(); });
-				} else if (action === 'stop' && enabled) {
-					uci.set('manaray', 'global', 'enabled', '0');
-					prep = uci.save().then(function() { return uci.apply('manaray'); }).catch(function() { return uci.apply(); });
-				}
-				return prep.then(function() {
-					return callServiceAction(action);
-				}).then(function(res) {
+				/* service_action is the single writer of global.enabled;
+				 * avoid an extra uci save/apply here, which would commit
+				 * unrelated pending form edits and double-restart. */
+				return callServiceAction(action).then(function(res) {
 					if (res && res.ok) {
 						ui.addNotification(null, E('p', {}, (action === 'start') ? _('已启动服务') : _('已停止服务')), 'info');
 					} else {
@@ -240,7 +233,8 @@ return view.extend({
 		};
 
 		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'),
-			_('开启服务后随服务一并生效；tproxy 支持 TCP/UDP（可选 IPv6），redirect 仅支持 TCP。'));
+			_('开启服务后随服务一并生效；tproxy 支持 TCP/UDP（可选 IPv6），redirect 仅支持 TCP，none 仅提供本地 SOCKS5。'));
+		o.value('none', _('无（仅本地 SOCKS5）'));
 		o.value('tproxy', _('TPROXY（TCP/UDP 透明代理）'));
 		o.value('redirect', _('REDIRECT（TCP 重定向）'));
 		o.default = 'tproxy';

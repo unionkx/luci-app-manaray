@@ -4,7 +4,7 @@
 
 ## 基线与约束
 
-- **Xray 基线**：锁定 OpenWrt 25.12 官方仓库默认 **Xray-core v26.11.9**（默认路径 `/usr/bin/xray`），`gen_config.uc` 继续输出 `vnext/servers` 嵌套结构；暂不迁移至 v26.12.22+ 扁平 `settings`。
+- **Xray 基线**：锁定 OpenWrt 25.12 官方仓库默认 **Xray-core v26.11.9**（默认路径 `/usr/bin/xray`），`gen_config.uc` 输出扁平 `settings` 格式（VMess/VLESS/Trojan/Shadowsocks 的 `address`/`port`/用户字段直接写在 `settings` 下），该格式在 Xray 26.11.9 即被接受（已实测四协议 `xray run -test` 通过），且是 Xray ≥ 26.12.22 唯一接受的格式；嵌套 `vnext`/`servers` 在 26.12.22 被彻底移除。
 - **非侵入式**：不捆绑、不覆盖用户已有的 Xray 二进制或包管理器维护的 Geo 文件。
 - **单一事实源**：透明代理接管由 `global.proxy_mode`（`tproxy` / `redirect`）决定，开启服务后一并生效。
 - **安全脱敏**：日志与 RPC 返回不回显 UUID、密码或订阅 URL；仓库禁止提交真实凭据。

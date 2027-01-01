@@ -4,27 +4,23 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: '创建/更新 GitHub Release'
+        description: 'Create/update GitHub Release'
         required: false
         type: boolean
         default: false
       release_tag:
-        description: '手动发布时的标签名（例如 ice2-v2612311208）'
+        description: 'Manual release tag (e.g. ice2-v2612311208)'
         required: false
         type: string
         default: ''
 
 permissions:
-  contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  contents: write
 
 env:
   OPENWRT_VERSION: '25.12.7'
   SDK_ARCH_DIR: 'x86/64'
-  SDK_TAR_NAME: 'openwrt-sdk-25.12.7-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst'
+  SDK_TAR_NAME: 'openwrt-sdk-25.12.7-x86_64_gcc-14.3.0_musl.Linux-x86_64.tar.zst'
   PKG_NAME: luci-app-manaray
 
 jobs:
@@ -35,8 +31,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-        with:
-          path: pkg-src
 
       - name: Install build dependencies
         run: |
@@ -59,7 +53,13 @@ jobs:
           mkdir -p "${GITHUB_WORKSPACE}/sdk"
           tar --use-compress-program=zstd -xf /tmp/sdk.tar.zst -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
 
+      - name: Read version
+        id: version
+        run: echo "ver=$(sed -n 's/^PKG_VERSION:=//p' pkg-src/Makefile | head -n1)" >> "$GITHUB_OUTPUT"
+
       - name: Build APK package
+        env:
+          VER: ${{ steps.version.outputs.ver }}
         run: |
           set -euo pipefail
           SDK="${GITHUB_WORKSPACE}/sdk"
@@ -74,37 +74,32 @@ jobs:
           mkdir -p "${PKGROOT}/www"
           rsync -a "${SRC}/htdocs/" "${PKGROOT}/www/"
 
-          # permissions
+          # permissions (also declared in .gitattributes chmod=+x)
           chmod 755 "${PKGROOT}/etc/init.d/manaray" \
                     "${PKGROOT}/etc/uci-defaults/40_luci-manaray" \
                     "${PKGROOT}/usr/libexec/manaray/"*.sh \
-                    "${PKGROOT}/usr/libexec/manaray/"*.uc
+                    "${PKGROOT}/usr/libexec/manaray/"*.uc \
+                    "${PKGROOT}/usr/share/rpcd/ucode/luci.manaray"
           if [ -f "${PKGROOT}/etc/hotplug.d/firewall/99-manaray" ]; then
             chmod 755 "${PKGROOT}/etc/hotplug.d/firewall/99-manaray"
           fi
-          if [ -f "${PKGROOT}/usr/share/rpcd/ucode/luci.manaray" ]; then
-            chmod 755 "${PKGROOT}/usr/share/rpcd/ucode/luci.manaray"
-          fi
 
-          VER=$(sed -n 's/^PKG_VERSION:=//p' "${SRC}/Makefile" | head -n1)
           REL=$(sed -n 's/^PKG_RELEASE:=//p' "${SRC}/Makefile" | head -n1)
-          [ -n "$VER" ] || { echo "PKG_VERSION missing"; exit 1; }
           [ -n "$REL" ] || REL=1
-          # APK version must start with a digit. Keep source VER (may end with ice2) for filename,
-          # but strip non-numeric suffix for APK internal version.
-          APK_VER="$VER"
-          case "$APK_VER" in
-            ice2*) APK_VER="${APK_VER#ice2}" ;;
-            ice*) APK_VER="${APK_VER#ice}" ;;
-          esac
+
+          # ice2 version format: YYMMDDHHMM + ice2; APK internal version
+          # must start with a digit, so strip the branch suffix.
+          APK_VER="${VER}"
           case "$APK_VER" in
             *ice2) APK_VER="${APK_VER%ice2}" ;;
+            *ice) APK_VER="${APK_VER%ice}" ;;
           esac
           case "$APK_VER" in
             [0-9]*) ;;
             *) APK_VER="0.${APK_VER}" ;;
           esac
 
+          # find apk tool
           APK=""
           for c in "${SDK}/staging_dir/host/bin/apk" "${SDK}/staging_dir/hostpkg/bin/apk" "$(command -v apk || true)"; do
             if [ -n "$c" ] && [ -x "$c" ]; then APK="$c"; break; fi
@@ -112,7 +107,7 @@ jobs:
           [ -n "$APK" ] || { echo "apk tool not found in SDK"; find "${SDK}/staging_dir" -name 'apk*' -type f | head -20; exit 1; }
           echo "Using apk tool: $APK"
 
-          # build .apk (OpenWrt 25.12 / Alpine APK format)
+          # post-install script (runs the uci-defaults one-shot init)
           mkdir -p "${GITHUB_WORKSPACE}/pkg-scripts"
           printf '%s\n' '#!/bin/sh' '[ -f /etc/uci-defaults/40_luci-manaray ] && sh /etc/uci-defaults/40_luci-manaray' 'exit 0' > "${GITHUB_WORKSPACE}/pkg-scripts/post-install"
           chmod 755 "${GITHUB_WORKSPACE}/pkg-scripts/post-install"
@@ -120,18 +115,18 @@ jobs:
           fakeroot "$APK" mkpkg \
             --info "name:${PKG_NAME}" \
             --info "version:${APK_VER}-r${REL}" \
-            --info "description:ManaRay Xray client for LuCI (OpenWrt 25.12) ${VER}" \
+            --info "description:ManaRay Xray client for LuCI (OpenWrt 25.12)" \
             --info "arch:noarch" \
-            --info "license:AGPL-3.0-only" \
+            --info "license:Apache-2.0" \
             --info "origin:feeds/luci/${PKG_NAME}" \
             --info "url:https://github.com/unionkx/manaray" \
-            --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci kmod-nft-tproxy ip-full curl ca-bundle" \
+            --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci kmod-nft-tproxy kmod-nft-socket ip-full curl ca-bundle" \
             --files "$PKGROOT" \
             --script "post-install:${GITHUB_WORKSPACE}/pkg-scripts/post-install" \
             --output "${DIST}/${PKG_NAME}_${VER}-r${REL}_all.apk"
 
-          ls -la "${DIST}/"
-          (cd "${DIST}" && sha256sum * > sha256sums.txt)
+          ls -la "$DIST/"
+          (cd "$DIST" && sha256sum * > sha256sums.txt)
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -139,3 +134,10 @@ jobs:
           name: luci-app-manaray-apk-ice2
           path: dist/*
           if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ice2-v${{ steps.version.outputs.ver }}
+          name: ${{ steps.version.outputs.ver }}

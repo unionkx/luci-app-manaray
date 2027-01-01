@@ -15,7 +15,9 @@ const TPROXY_STATE_FILE = `${RUNTIME_DIR}/tproxy.state`;
 const INIT_SCRIPT = '/etc/init.d/manaray';
 const SUB_SCRIPT = '/usr/libexec/manaray/sub_update.uc';
 const GEO_SCRIPT = '/usr/libexec/manaray/geo_update.uc';
+const DEP_SCRIPT = '/usr/libexec/manaray/dep_check.sh';
 const GEO_STATUS_FILE = `${RUNTIME_DIR}/geo_update.status.json`;
+const SUB_STATUS_FILE = `${RUNTIME_DIR}/sub_update.status.json`;
 const DEFAULT_XRAY_BIN = '/usr/bin/xray';
 const DEFAULT_ASSET_DIR = '/usr/share/xray';
 
@@ -46,7 +48,10 @@ function is_valid_id(id) {
 	let s = trim(id);
 	if (length(s) === 0 || length(s) > 64)
 		return false;
-	return match(s, /^[A-Za-z0-9_-]+$/) != null;
+	/* Named sections (e.g. cfg01abc) and anonymous UCI references
+	 * (@node[0] / @subscribe[0], as produced for unnamed sections). */
+	return match(s, /^[A-Za-z0-9_-]+$/) != null ||
+		match(s, /^@(node|subscribe)\[[0-9]+\]$/) != null;
 }
 
 function clamp_lines(lines) {
@@ -85,7 +90,7 @@ function tail_text(text, max_lines) {
 
 let _rpc_seq = 0;
 function exec_capture(cmd) {
-	fs.mkdir(RUNTIME_DIR, 0o755);
+	fs.mkdir(RUNTIME_DIR, 0o700);
 	_rpc_seq = (_rpc_seq + 1) % 100000;
 	let tmp_out = sprintf('%s/rpc_%d_%d.out', RUNTIME_DIR, time(), _rpc_seq);
 	let full = sprintf('%s >%s 2>&1', cmd, shell_quote(tmp_out));
@@ -115,21 +120,33 @@ function find_xray_pid(xray_bin) {
 	return 0;
 }
 
+let _ver_cache_bin = '';
+let _ver_cache_val = '';
+let _ver_cache_at = 0;
+
 function get_xray_version(xray_bin) {
 	if (!fs.stat(xray_bin))
 		return '未安装';
+	let now = time();
+	if (_ver_cache_bin === xray_bin && _ver_cache_val !== '' && (now - _ver_cache_at) < 120)
+		return _ver_cache_val;
 	let res = exec_capture(shell_quote(xray_bin) + ' version 2>/dev/null | head -n 1');
-	return (res.code === 0 && res.output !== '') ? res.output : '未知版本';
+	if (res.code === 0 && res.output !== '') {
+		_ver_cache_bin = xray_bin;
+		_ver_cache_val = res.output;
+		_ver_cache_at = now;
+		return res.output;
+	}
+	return '未知版本';
 }
 
 function resolve_asset_dir(global_cfg) {
 	let dir = trim(str(global_cfg.asset_dir ?? DEFAULT_ASSET_DIR));
 	if (dir === '')
 		dir = DEFAULT_ASSET_DIR;
-	if (fs.stat(`${dir}/geoip.dat`) || fs.stat(`${dir}/geosite.dat`))
-		return dir;
-	if (fs.stat('/usr/share/v2ray/geoip.dat') || fs.stat('/usr/share/v2ray/geosite.dat'))
-		return '/usr/share/v2ray';
+	/* Single source of truth: the asset_dir UCI option. Users of a
+	 * v2ray geo location set asset_dir=/usr/share/v2ray explicitly;
+	 * status/gen/init must never diverge on implicit fallbacks. */
 	return dir;
 }
 
@@ -163,10 +180,18 @@ function read_geo_status() {
 	};
 }
 
+let _status_seq = 0;
+
+function status_tmp_path(base) {
+	_status_seq = (_status_seq + 1) % 100000;
+	return sprintf('%s/%s.%d_%d.tmp', RUNTIME_DIR, base, time(), _status_seq);
+}
+
 function write_geo_status(obj) {
-	fs.mkdir(RUNTIME_DIR, 0o755);
-	fs.writefile(GEO_STATUS_TMP, sprintf('%.J\n', obj));
-	fs.rename(GEO_STATUS_TMP, GEO_STATUS_FILE);
+	fs.mkdir(RUNTIME_DIR, 0o700);
+	let tmp = status_tmp_path('geo_update.status');
+	fs.writefile(tmp, sprintf('%.J\n', obj));
+	fs.rename(tmp, GEO_STATUS_FILE);
 }
 
 function start_geo_update(kind) {
@@ -176,8 +201,14 @@ function start_geo_update(kind) {
 		source = 'v2raya-dist';
 
 	let st = read_geo_status();
-	if (st.running)
-		return { ok: false, started: false, running: true, kind: st.kind, source: st.source, message: '已有 Geo 更新任务在执行中，请稍候' };
+	if (st.running) {
+		/* Recover from a crashed task: a geo update cannot legitimately
+		 * run for 10 minutes (bounded downloads below), so treat older
+		 * status entries as stale instead of locking updates forever. */
+		let age = time() - int(st.started_at ?? 0);
+		if (int(st.started_at ?? 0) === 0 || age < 600)
+			return { ok: false, started: false, running: true, kind: st.kind, source: st.source, message: '已有 Geo 更新任务在执行中，请稍候' };
+	}
 
 	let started_at = time();
 	write_geo_status({
@@ -223,22 +254,74 @@ function count_uci_sections(cursor, section_type) {
 	return count;
 }
 
-function normalize_sub_result(sub_id, raw_code, raw_output) {
-	/* re-read UCI: the subprocess may have committed fresh node_count/last_update */
-	let cursor = uci.cursor();
-	let sub_cfg = (sub_id && is_valid_id(sub_id)) ? cursor.get_all(NAME, sub_id) : null;
-	let node_count = sub_cfg ? int(sub_cfg.node_count ?? 0) : 0;
-	let updated = sub_cfg ? str(sub_cfg.last_update ?? '') : '';
-	let ok = (raw_code === 0);
-	let msg = ok ? '订阅更新完成' : (raw_output !== '' ? raw_output : '订阅更新失败');
-	msg = replace(msg, /https?:\/\/[^\s'"]+/g, '[REDACTED_URL]');
+function read_sub_status() {
+	let raw = read_file_safe(SUB_STATUS_FILE);
+	if (raw === '')
+		return { running: false, ok: false, sub_id: '', message: '', started_at: 0, finished_at: 0 };
+	let obj = json(raw);
+	if (type(obj) !== 'object')
+		return { running: false, ok: false, sub_id: '', message: '状态文件损坏', started_at: 0, finished_at: 0 };
 	return {
-		ok: ok,
-		code: raw_code,
-		sub_id: sub_id ?? '',
-		count: node_count,
-		updated: updated,
-		message: msg
+		running: !!obj.running,
+		ok: !!obj.ok,
+		sub_id: str(obj.sub_id ?? ''),
+		message: str(obj.message ?? ''),
+		code: int(obj.code ?? 0),
+		count: int(obj.count ?? 0),
+		started_at: int(obj.started_at ?? 0),
+		finished_at: int(obj.finished_at ?? 0)
+	};
+}
+
+function write_sub_status(obj) {
+	fs.mkdir(RUNTIME_DIR, 0o700);
+	let tmp = status_tmp_path('sub_update.status');
+	fs.writefile(tmp, sprintf('%.J\n', obj));
+	fs.rename(tmp, SUB_STATUS_FILE);
+}
+
+/* Subscription downloads can take a minute per subscription, so run
+ * sub_update.uc detached (like geo updates) and report via the status
+ * file written by sub_update.uc itself. Never block rpcd on network IO. */
+function start_sub_update(sub_id) {
+	let st = read_sub_status();
+	if (st.running) {
+		let age = time() - int(st.started_at ?? 0);
+		if (int(st.started_at ?? 0) === 0 || age < 1200)
+			return { ok: false, started: false, running: true, sub_id: st.sub_id, message: '已有订阅更新任务在执行中，请稍候' };
+	}
+
+	let started_at = time();
+	write_sub_status({
+		running: true,
+		ok: false,
+		sub_id: sub_id,
+		message: sub_id !== '' ? '订阅更新中...' : '全部订阅更新中...',
+		code: 0,
+		count: 0,
+		started_at: started_at,
+		finished_at: 0
+	});
+
+	let cmd = (sub_id !== '')
+		? sprintf('(/usr/bin/ucode %s update %s >/dev/null 2>&1) >/dev/null 2>&1 &',
+			shell_quote(SUB_SCRIPT), shell_quote(sub_id))
+		: sprintf('(/usr/bin/ucode %s update-all >/dev/null 2>&1) >/dev/null 2>&1 &',
+			shell_quote(SUB_SCRIPT));
+
+	let rc = system(cmd);
+	if (rc !== 0) {
+		write_sub_status({
+			running: false, ok: false, sub_id: sub_id,
+			message: '无法启动订阅更新任务', code: rc,
+			count: 0, started_at: started_at, finished_at: time()
+		});
+		return { ok: false, started: false, running: false, sub_id: sub_id, message: '无法启动订阅更新任务' };
+	}
+
+	return {
+		ok: true, started: true, running: true, sub_id: sub_id,
+		message: sub_id !== '' ? '订阅更新任务已启动' : '全部订阅更新任务已启动'
 	};
 }
 
@@ -346,7 +429,7 @@ const methods = {
 			let res = exec_capture(cmd);
 			let ts = trim(exec_capture('date "+%Y-%m-%d %H:%M:%S"').output);
 			let log_line = sprintf('[%s] test_proxy rc=%d out=%s\n', ts, res.code, res.output);
-			fs.mkdir(RUNTIME_DIR, 0o755);
+			fs.mkdir(RUNTIME_DIR, 0o700);
 			fs.writefile(TEST_LOG_FILE, log_line);
 
 			if (res.code !== 0) {
@@ -488,28 +571,37 @@ const methods = {
 		args: { sub_id: 'sub_id' },
 		call: function(req) {
 			let sub_id = trim(str(req?.args?.sub_id ?? ''));
-			let cursor = uci.cursor();
 
 			if (sub_id !== '') {
 				if (!is_valid_id(sub_id))
-					return { ok: false, code: 1, sub_id: '', count: 0, updated: '', message: '无效的订阅 ID' };
+					return { ok: false, started: false, running: false, sub_id: '', message: '无效的订阅 ID' };
+				let cursor = uci.cursor();
 				let sec = cursor.get_all(NAME, sub_id);
 				if (!sec || sec['.type'] !== 'subscribe')
-					return { ok: false, code: 1, sub_id: sub_id, count: 0, updated: '', message: '订阅不存在' };
-				let res = exec_capture(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update ${shell_quote(sub_id)}`);
-				if (res.code === 0)
-					trigger_reload_best_effort();
-				return normalize_sub_result(sub_id, res.code, res.output);
+					return { ok: false, started: false, running: false, sub_id: sub_id, message: '订阅不存在' };
 			}
 
-			let res = exec_capture(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update-all`);
-			if (res.code === 0)
-				trigger_reload_best_effort();
+			/* Empty sub_id means update-all (kept for compatibility). */
+			return start_sub_update(sub_id);
+		}
+	},
+
+	sub_update_status: {
+		call: function() {
+			return {
+				ok: true,
+				status: read_sub_status()
+			};
+		}
+	},
+
+	dep_check: {
+		call: function() {
+			let res = exec_capture(shell_quote(DEP_SCRIPT) + ' 2>&1');
 			return {
 				ok: (res.code === 0),
 				code: res.code,
-				sub_id: '',
-				message: res.output !== '' ? replace(res.output, /https?:\/\/[^\s'"]+/g, '[REDACTED_URL]') : (res.code === 0 ? '全部订阅已更新' : '订阅更新失败')
+				output: res.output
 			};
 		}
 	},

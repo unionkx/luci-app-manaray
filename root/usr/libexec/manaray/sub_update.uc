@@ -9,6 +9,7 @@ import * as uci from 'uci';
 const NAME = 'manaray';
 const RUNTIME_DIR = '/var/etc/manaray';
 const MAX_SUB_BYTES = 2 * 1024 * 1024;
+const SUB_STATUS_FILE = `${RUNTIME_DIR}/sub_update.status.json`;
 
 const B64_MAP = {
 	A:0,B:1,C:2,D:3,E:4,F:5,G:6,H:7,I:8,J:9,K:10,L:11,M:12,N:13,O:14,P:15,
@@ -27,30 +28,186 @@ function is_valid_id(id) {
 	if (type(id) !== 'string')
 		return false;
 	let s = trim(id);
-	return length(s) > 0 && length(s) <= 64 && match(s, /^[A-Za-z0-9_-]+$/) != null;
+	if (length(s) === 0 || length(s) > 64)
+		return false;
+	return match(s, /^[A-Za-z0-9_-]+$/) != null ||
+		match(s, /^@(node|subscribe)\[[0-9]+\]$/) != null;
 }
 
-function is_http_url(url) {
+function parse_url(url) {
 	if (type(url) !== 'string')
-		return false;
+		return null;
 	let s = trim(url);
-	if (match(s, /^https?:\/\/[^\s'"]+$/) == null)
+	if (match(s, /[\s'"]/) != null)
+		return null;
+	let m = match(s, /^(https?):\/\/([^\/\?#]+)(.*)$/i);
+	if (m == null)
+		return null;
+	let scheme = lc(m[1]);
+	let authority = m[2];
+	if (index(authority, '@') >= 0)
+		return null;
+	let host = '';
+	let port = 0;
+	if (substr(authority, 0, 1) === '[') {
+		let close = index(authority, ']');
+		if (close < 0)
+			return null;
+		host = substr(authority, 1, close - 1);
+		if (substr(authority, close + 1, 1) === ':')
+			port = int(substr(authority, close + 2));
+		else if (length(authority) !== close + 1)
+			return null;
+	} else {
+		let colon = rindex(authority, ':');
+		if (colon >= 0) {
+			host = substr(authority, 0, colon);
+			port = int(substr(authority, colon + 1));
+		} else {
+			host = authority;
+		}
+		if (index(host, ':') >= 0)
+			return null;
+	}
+	if (host === '')
+		return null;
+	if (port === 0)
+		port = (scheme === 'https') ? 443 : 80;
+	if (port < 1 || port > 65535)
+		return null;
+	return { scheme: scheme, host: host, port: port, authority: authority };
+}
+
+function is_public_ipv4(ip) {
+	let parts = split(ip, '.');
+	if (length(parts) !== 4)
 		return false;
-	if (index(s, '@') >= 0)
+	let n = [];
+	for (let p in parts) {
+		if (match(p, /^[0-9]+$/) == null)
+			return false;
+		let v = int(p);
+		if (v < 0 || v > 255)
+			return false;
+		push(n, v);
+	}
+	if (n[0] === 0 || n[0] === 10 || n[0] === 127 || n[0] >= 224)
 		return false;
-	let lower = lc(s);
-	if (match(lower, /^https?:\/\/(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|\[::1\]|\[fc|\[fd|\[fe80:)/) != null)
+	if (n[0] === 100 && n[1] >= 64 && n[1] <= 127)
+		return false;
+	if (n[0] === 169 && n[1] === 254)
+		return false;
+	if (n[0] === 172 && n[1] >= 16 && n[1] <= 31)
+		return false;
+	if (n[0] === 192 && n[1] === 168)
+		return false;
+	if (n[0] === 192 && n[1] === 0 && n[2] === 0)
+		return false;
+	if (n[0] === 198 && (n[1] === 18 || n[1] === 19 || (n[1] === 51 && n[2] === 100)))
+		return false;
+	if (n[0] === 203 && n[1] === 0 && n[2] === 113)
 		return false;
 	return true;
 }
 
+function is_public_ipv6(ip) {
+	let h = lc(trim(ip));
+	if (h === '::1' || h === '::')
+		return false;
+	let mapped = match(h, /^::ffff:([0-9]+(\.[0-9]+){3})$/);
+	if (mapped != null)
+		return is_public_ipv4(mapped[1]);
+	let hextets = split(h, ':');
+	if (length(hextets) === 0 || hextets[0] === '')
+		return false;
+	let v = int(hextets[0], 16);
+	if (v >= 0xfc00 && v <= 0xfdff)
+		return false;
+	if (v >= 0xfe80 && v <= 0xfebf)
+		return false;
+	if (v >= 0xff00)
+		return false;
+	if (v === 0x2001 && length(hextets) > 1 && int(hextets[1], 16) === 0x0db8)
+		return false;
+	return true;
+}
+
+let _resolve_seq = 0;
+
+function resolve_host_ips(host) {
+	fs.mkdir(RUNTIME_DIR, 0o700);
+	_resolve_seq = (_resolve_seq + 1) % 100000;
+	let tmp = sprintf('%s/dns_%d_%d.tmp', RUNTIME_DIR, time(), _resolve_seq);
+	let rc = system(sprintf('nslookup %s >%s 2>/dev/null', shell_quote(host), shell_quote(tmp)));
+	let ips = [];
+	if (rc === 0 && fs.stat(tmp)) {
+		let text = fs.readfile(tmp) ?? '';
+		let seen_name = false;
+		for (let line in split(text, /\r?\n/)) {
+			if (match(line, /^Name:/) != null) {
+				seen_name = true;
+				continue;
+			}
+			if (!seen_name)
+				continue;
+			let m = match(line, /^Address:\s*(\S+)/);
+			if (m != null)
+				push(ips, m[1]);
+		}
+	if (fs.stat(tmp))
+		fs.unlink(tmp);
+	return ips;
+}
+
+function validate_url_target(url) {
+	let p = parse_url(url);
+	if (p == null)
+		return { err: '订阅地址无效（仅允许 http/https 公网地址）' };
+
+	let host = p.host;
+	let port = int(p.port);
+	let ips = [];
+	if (index(host, ':') >= 0) {
+		if (!is_public_ipv6(host))
+			return { err: '订阅地址指向非公网 IP，已拒绝' };
+		push(ips, host);
+	} else if (match(host, /^[0-9]+(\.[0-9]+){3}$/) != null) {
+		if (!is_public_ipv4(host))
+			return { err: '订阅地址指向非公网 IP，已拒绝' };
+		push(ips, host);
+	} else {
+		if (match(host, /^[A-Za-z0-9_.\-]+$/) == null)
+			return { err: '订阅域名无效' };
+		ips = resolve_host_ips(host);
+		if (length(ips) === 0)
+			return { err: '无法解析订阅域名' };
+		for (let ip in ips) {
+			let ok_ip = (index(ip, ':') >= 0) ? is_public_ipv6(ip) : is_public_ipv4(ip);
+			if (!ok_ip)
+				return { err: '订阅域名解析到非公网地址，已拒绝' };
+		}
+
+	let pinned = ips[0];
+	for (let ip in ips) {
+		if (index(ip, ':') < 0) {
+			pinned = ip;
+			break;
+		}
+	p.host = host;
+	p.port = port;
+	p.ip = pinned;
+	return { data: p };
+}
+
+/* Unsupported transports/security return '' so callers skip the node
+ * instead of silently importing it with wrong parameters. */
 function normalize_net(net) {
 	let n = lc(trim(str(net ?? 'tcp')));
-	if (n === '' || n === 'raw')
+	if (n === '' || n === 'raw' || n === 'tcp')
 		return 'tcp';
-	if (n === 'ws' || n === 'grpc' || n === 'httpupgrade' || n === 'tcp')
+	if (n === 'ws' || n === 'grpc' || n === 'httpupgrade')
 		return n;
-	return 'tcp';
+	return '';
 }
 
 function normalize_sec(sec) {
@@ -61,7 +218,7 @@ function normalize_sec(sec) {
 		return 'tls';
 	if (s === 'reality')
 		return 'reality';
-	return 'none';
+	return '';
 }
 
 function base64_decode(input) {
@@ -93,12 +250,13 @@ function base64_decode(input) {
 			bits -= 8;
 			out += chr((acc >> bits) & 0xff);
 		}
-	}
 	return out;
 }
 
-function url_decode(s) {
-	let raw = replace(str(s ?? ''), /\+/g, ' ');
+function url_decode(s, plus_as_space) {
+	/* '+' means space only in form-encoded query values; in userinfo,
+	 * passwords and fragments it is a literal plus sign. */
+	let raw = (plus_as_space === false) ? str(s ?? '') : replace(str(s ?? ''), /\+/g, ' ');
 	let out = '';
 	let i = 0;
 	let n = length(raw);
@@ -111,7 +269,6 @@ function url_decode(s) {
 				i += 3;
 				continue;
 			}
-		}
 		out += ch;
 		i++;
 	}
@@ -129,7 +286,6 @@ function parse_query(qs) {
 			let v = url_decode(substr(pair, eq + 1));
 			map[k] = v;
 		}
-	}
 	return map;
 }
 
@@ -138,7 +294,7 @@ function split_uri(uri) {
 	let frag = '';
 	let body = uri;
 	if (hash_idx >= 0) {
-		frag = url_decode(substr(uri, hash_idx + 1));
+		frag = url_decode(substr(uri, hash_idx + 1), false);
 		body = substr(uri, 0, hash_idx);
 	}
 	let q_idx = index(body, '?');
@@ -197,7 +353,9 @@ function parse_vmess(line) {
 		return null;
 
 	let net = normalize_net(obj.net);
-	let sec = (lc(str(obj.tls ?? '')) === 'tls') ? 'tls' : 'none';
+	let sec = normalize_sec(obj.tls);
+	if (net === '' || sec === '')
+		return null;
 	let host = trim(str(obj.host ?? ''));
 	let path = trim(str(obj.path ?? '/'));
 	if (path === '')
@@ -231,7 +389,7 @@ function parse_vless_or_trojan(line, proto) {
 	if (at <= 0)
 		return null;
 
-	let auth = url_decode(substr(p.body, 0, at));
+	let auth = url_decode(substr(p.body, 0, at), false);
 	let hp = parse_host_port(substr(p.body, at + 1));
 	if (!hp || auth === '')
 		return null;
@@ -239,6 +397,8 @@ function parse_vless_or_trojan(line, proto) {
 	let q = p.query;
 	let net = normalize_net(q.type);
 	let sec = normalize_sec(q.security);
+	if (net === '' || sec === '')
+		return null;
 	let path = q.path || '/';
 	let host = q.host || '';
 	let service_name = q.servicename || q['service-name'] || '';
@@ -302,8 +462,6 @@ function parse_ss(line) {
 				method = trim(substr(userinfo, 0, colon));
 				password = substr(userinfo, colon + 1);
 			}
-		}
-	}
 
 	if (!hp || method === '' || password === '')
 		return null;
@@ -352,17 +510,24 @@ function parse_nodes(raw_text) {
 	return nodes;
 }
 
-function fetch_subscription(url, sub_id) {
-	fs.mkdir(RUNTIME_DIR, 0o755);
-	let tmp_file = `${RUNTIME_DIR}/sub_${sub_id}.tmp`;
+function fetch_subscription(url, url_host, url_port, url_ip, sub_id) {
+	fs.mkdir(RUNTIME_DIR, 0o700);
+	let safe_id = replace(str(sub_id), /[^A-Za-z0-9_-]/g, '_');
+	if (safe_id === '') safe_id = 'default';
+	let tmp_file = `${RUNTIME_DIR}/sub_${safe_id}.tmp`;
 	let cmd = '';
 
 	if (fs.stat('/usr/bin/curl')) {
+		/* Pin the request to a validated public IP via --resolve,
+		 * so a rebinding host cannot redirect the SSRF-prone fetch. */
 		cmd = sprintf(
-			'curl -fsSL --connect-timeout 15 --max-time 60 --max-filesize %d -o %s %s',
+			'curl -fsSL --connect-timeout 15 --max-time 60 --max-filesize %d -o %s %s --resolve %s:%d:%s',
 			MAX_SUB_BYTES,
 			shell_quote(tmp_file),
-			shell_quote(url)
+			shell_quote(url),
+			shell_quote(url_host),
+			int(url_port),
+			url_ip
 		);
 	} else if (fs.stat('/bin/uclient-fetch') || fs.stat('/usr/bin/uclient-fetch')) {
 		cmd = sprintf(
@@ -387,6 +552,62 @@ function fetch_subscription(url, sub_id) {
 	return { ok: true, content: content };
 }
 
+
+let _status_seq = 0;
+function status_tmp_path() {
+	_status_seq = (_status_seq + 1) % 100000;
+	return sprintf('%s/sub_update.status.%d.tmp', RUNTIME_DIR, _status_seq);
+}
+
+function write_sub_status(obj) {
+	fs.mkdir(RUNTIME_DIR, 0o700);
+	let tmp = status_tmp_path();
+	fs.writefile(tmp, sprintf('%.J
+', obj));
+	fs.rename(tmp, SUB_STATUS_FILE);
+}
+
+function read_file_safe(path) {
+	try {
+		let st = fs.stat(path);
+		if (!st || st.type !== 'file')
+			return '';
+		return fs.readfile(path) ?? '';
+	} catch (e) {
+		return '';
+	}
+
+function read_sub_status() {
+	let raw = read_file_safe(SUB_STATUS_FILE);
+	if (raw === '')
+		return { running: false, ok: false, sub_id: '', message: '', count: 0, started_at: 0, finished_at: 0 };
+	let obj = json(raw);
+	if (type(obj) !== 'object')
+		return { running: false, ok: false, sub_id: '', message: '状态文件损坏', count: 0, started_at: 0, finished_at: 0 };
+	return {
+		running: !!obj.running,
+		ok: !!obj.ok,
+		sub_id: str(obj.sub_id ?? ''),
+		message: str(obj.message ?? ''),
+		count: int(obj.count ?? 0),
+		started_at: int(obj.started_at ?? 0),
+		finished_at: int(obj.finished_at ?? 0)
+	};
+}
+
+function set_sub_status(sub_id, ok, count, message) {
+	write_sub_status({
+		running: false,
+		ok: ok,
+		sub_id: sub_id,
+		message: message,
+		code: ok ? 0 : 1,
+		count: count,
+		started_at: int(time()) ,
+		finished_at: int(time())
+	});
+}
+
 let _ts_seq = 0;
 function now_timestamp() {
 	fs.mkdir(RUNTIME_DIR, 0o755);
@@ -402,7 +623,7 @@ function now_timestamp() {
 }
 
 function update_one_sub(cursor, sub_id, sub_cfg) {
-	fs.mkdir(RUNTIME_DIR, 0o755);
+	fs.mkdir(RUNTIME_DIR, 0o700);
 	let safe_id = replace(str(sub_id), /[^A-Za-z0-9_-]/g, '_');
 	if (safe_id === '') safe_id = 'default';
 	let lock_dir = `${RUNTIME_DIR}/sub_lock_${safe_id}`;
@@ -419,31 +640,49 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 				locked = true;
 				break;
 			}
-		}
 		system('sleep 1');
 	}
 	if (!locked)
 		return { ok: false, err: `订阅 ${sub_id} 正在更新中，请稍后重试` };
 
+	write_sub_status({
+		running: true,
+		ok: false,
+		sub_id: sub_id,
+		message: `订阅 ${sub_id} 更新中...`,
+		code: 0,
+		count: 0,
+		started_at: int(time()),
+		finished_at: 0
+	});
+
 	let enabled = str(sub_cfg.enabled ?? '1');
 	let url = trim(str(sub_cfg.url ?? ''));
 	if (enabled === '0') {
+		set_sub_status(sub_id, false, 0, `订阅 ${sub_id} 已禁用` });
 		fs.rmdir(lock_dir);
 		return { ok: false, err: `订阅 ${sub_id} 已禁用` };
 	}
-	if (!is_http_url(url)) {
+	let v = validate_url_target(url);
+	if (type(v) !== 'object' || v.err != null) {
+		set_sub_status(sub_id, false, 0, (v && v.err) ? v.err : (`订阅 ${sub_id} 地址无效（仅允许 http/https 公网地址）`) });
 		fs.rmdir(lock_dir);
-		return { ok: false, err: `订阅 ${sub_id} 地址无效（仅允许 http/https）` };
+		return { ok: false, err: (v && v.err) ? v.err : (`订阅 ${sub_id} 地址无效（仅允许 http/https 公网地址）`) };
 	}
+	let url_host = v.data.host;
+	let url_port = int(v.data.port);
+	let url_ip = v.data.ip;
 
-	let fetched = fetch_subscription(url, sub_id);
+	let fetched = fetch_subscription(url, url_host, url_port, url_ip, sub_id);
 	if (!fetched.ok) {
+		set_sub_status(sub_id, false, 0, fetched.err });
 		fs.rmdir(lock_dir);
 		return { ok: false, err: fetched.err };
 	}
 
 	let parsed = parse_nodes(fetched.content);
 	if (length(parsed) === 0) {
+		set_sub_status(sub_id, false, 0, '未解析出有效节点，已保留原有节点' });
 		fs.rmdir(lock_dir);
 		return { ok: false, err: '未解析出有效节点，已保留原有节点' };
 	}
@@ -477,6 +716,7 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 
 	system(sprintf('logger -t manaray-sub %s', shell_quote(`订阅 ${sub_id} 更新成功，导入 ${imported} 个节点`)));
 	fs.rmdir(lock_dir);
+	set_sub_status(sub_id, true, imported, `订阅 ${sub_id} 更新成功`);
 	return { ok: true, count: imported, updated: ts };
 }
 

@@ -29,6 +29,19 @@ var callServiceAction = rpc.declare({
 	expect: {}
 });
 
+var callDepCheck = rpc.declare({
+	object: 'luci.manaray',
+	method: 'dep_check',
+	expect: {}
+});
+
+var callLogs = rpc.declare({
+	object: 'luci.manaray',
+	method: 'logs',
+	params: [ 'lines' ],
+	expect: {}
+});
+
 const LOG_TABS = [
 	{ key: 'manaray', label: 'ManaRay' },
 	{ key: 'xray', label: 'Xray' },
@@ -82,7 +95,70 @@ return view.extend({
 
 		var tabButtons = {};
 
-		function loadLog(key) {
+		function redactConfig(text) {
+		if (text === '' || text === _('暂无日志输出'))
+			return text;
+		let obj;
+		try {
+			obj = JSON.parse(text);
+		} catch (e) {
+			return text;
+		}
+		// Strip sensitive fields from config
+		if (obj && typeof obj === 'object' && obj.constructor === Object) {
+			// Remove UUIDs, passwords, REALITY keys from proxy outbounds
+			if (obj.outbounds && Array.isArray(obj.outbounds)) {
+				obj.outbounds = obj.outbounds.map(function(o) {
+					let result = { tag: o.tag, protocol: o.protocol };
+					if (o.protocol === 'vmess' && o.settings) {
+						result.settings = {
+							address: o.settings.address,
+							port: o.settings.port,
+							id: '*****REDACDED*****',
+							alterId: o.settings.alterId,
+							security: o.settings.security
+						};
+					} else if (o.protocol === 'vless' && o.settings) {
+						result.settings = {
+							address: o.settings.address,
+							port: o.settings.port,
+							id: '*****REDACDED*****',
+							encryption: o.settings.encryption
+						};
+					} else if (o.protocol === 'trojan' && o.settings) {
+						result.settings = {
+							address: o.settings.address,
+							port: o.settings.port,
+							password: '*****REDACDED*****'
+						};
+					} else if (o.protocol === 'shadowsocks' && o.settings) {
+						result.settings = {
+							address: o.settings.address,
+							port: o.settings.port,
+							method: o.settings.method,
+							password: '*****REDACDED*****'
+						};
+					} else if (o.protocol === 'reality' && o.settings) {
+						// Redact REALITY private fields, keep publicKey
+						result.settings = {
+							show: o.settings.show,
+							publicKey: '*****REDACDED*****',
+							fingerprint: o.settings.fingerprint,
+							serverName: o.settings.serverName,
+							shortId: '*****REDACDED*****',
+							spiderX: '*****REDACDED*****'
+						};
+					} else if (o.protocol === 'freedom' || o.protocol === 'blackhole') {
+						result.settings = o.settings;
+					}
+					return result;
+				});
+			}
+		}
+		return JSON.stringify(obj);
+	}
+
+function loadLog(key) {
 			currentKey = key;
 			LOG_TABS.forEach(function(t) {
 				var b = tabButtons[t.key];
@@ -95,6 +171,9 @@ return view.extend({
 			});
 			return callTailLog(key, currentLines).then(function(res) {
 				var text = (res && res.content) ? res.content : _('暂无日志输出');
+				if (key === 'config') {
+					text = redactConfig(text);
+				}
 				preEl.textContent = text;
 			});
 		}
@@ -123,6 +202,23 @@ return view.extend({
 			E('option', { 'value': '200', 'selected': 'selected' }, '200 ' + _('行')),
 			E('option', { 'value': '500' }, '500 ' + _('行'))
 		]);
+
+		var depBtn = E('button', {
+			'class': 'btn cbi-button',
+			'click': function() {
+				depBtn.disabled = true;
+				return callDepCheck().then(function(res) {
+					preEl.textContent = (res && res.output) ? res.output : _('无输出');
+					ui.addNotification(null, E('p', {},
+						(res && res.ok) ? _('依赖检查通过') : _('依赖检查发现问题，详见下方输出')),
+						(res && res.ok) ? 'info' : 'danger');
+				}).catch(function(err) {
+					ui.addNotification(null, E('p', {}, _('依赖检查失败：') + (err && err.message ? err.message : String(err))), 'danger');
+				}).finally(function() {
+					depBtn.disabled = false;
+				});
+			}
+		}, _('依赖检查'));
 
 		var diagSection = E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('诊断摘要')),
@@ -178,6 +274,7 @@ return view.extend({
 						});
 					}
 				}, _('重启服务')),
+				depBtn,
 				linesSelect
 			])
 		]);

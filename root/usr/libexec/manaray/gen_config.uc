@@ -12,9 +12,13 @@ const TMP_CONFIG_PATH = `${RUNTIME_DIR}/config.json.tmp.json`;
 const GEN_ERR_PATH = `${RUNTIME_DIR}/gen.err`;
 
 function write_err(msg) {
-	fs.mkdir(RUNTIME_DIR, 0o755);
+	fs.mkdir(RUNTIME_DIR, 0o700);
 	fs.writefile(GEN_ERR_PATH, `${msg}\n`);
 	warn(`manaray-gen: ${msg}\n`);
+}
+
+function is_valid_abs_path(s) {
+	return (type(s) === 'string' && match(s, /^\/[A-Za-z0-9_\/.\-]+$/) != null);
 }
 
 function clear_err() {
@@ -61,8 +65,10 @@ function shell_quote(s) {
 
 function build_stream_settings(node, outbound_mark) {
 	let net = lc(node.network ?? 'tcp');
-	if (net === 'raw' || net === '')
-		net = 'tcp';
+	/* Canonical transport name since Xray 25.x is "raw"; "tcp" remains
+	 * accepted as an alias on 26.11.9, but emit the canonical name. */
+	if (net === '' || net === 'tcp' || net === 'raw')
+		net = 'raw';
 
 	let sec = lc(node.security ?? 'none');
 	if (sec === '')
@@ -162,20 +168,14 @@ function build_proxy_outbound(node, outbound_mark) {
 		if (uuid === '')
 			return { err: 'VMess 节点缺少必填字段 UUID' };
 
+		/* Flat settings format: accepted by Xray 26.11.9 (verified) and
+		 * required by >= 26.12.22, where nested vnext was removed. */
 		outbound.settings = {
-			vnext: [
-				{
-					address: addr,
-					port: port,
-					users: [
-						{
-							id: uuid,
-							alterId: to_int(node.alter_id, 0),
-							security: (node.security_method != null && node.security_method !== '') ? node.security_method : 'auto'
-						}
-					]
-				}
-			]
+			address: addr,
+			port: port,
+			id: uuid,
+			alterId: to_int(node.alter_id, 0),
+			security: (node.security_method != null && node.security_method !== '') ? node.security_method : 'auto'
 		};
 	} else if (proto === 'vless') {
 		let uuid = trim(str(node.uuid ?? ''));
@@ -190,27 +190,22 @@ function build_proxy_outbound(node, outbound_mark) {
 			user.flow = node.flow;
 
 		outbound.settings = {
-			vnext: [
-				{
-					address: addr,
-					port: port,
-					users: [ user ]
-				}
-			]
+			address: addr,
+			port: port,
+			id: user.id,
+			encryption: user.encryption
 		};
+		if (user.flow != null && user.flow !== '')
+			outbound.settings.flow = user.flow;
 	} else if (proto === 'trojan') {
 		let pwd = str(node.password ?? '');
 		if (pwd === '')
 			return { err: 'Trojan 节点缺少必填字段 password' };
 
 		outbound.settings = {
-			servers: [
-				{
-					address: addr,
-					port: port,
-					password: pwd
-				}
-			]
+			address: addr,
+			port: port,
+			password: pwd
 		};
 	} else if (proto === 'shadowsocks') {
 		let pwd = str(node.password ?? '');
@@ -219,14 +214,10 @@ function build_proxy_outbound(node, outbound_mark) {
 			return { err: 'Shadowsocks 节点缺少必填字段 method 或 password' };
 
 		outbound.settings = {
-			servers: [
-				{
-					address: addr,
-					port: port,
-					method: method,
-					password: pwd
-				}
-			]
+			address: addr,
+			port: port,
+			method: method,
+			password: pwd
 		};
 	} else {
 		return { err: `不支持的节点协议: ${proto}` };
@@ -334,6 +325,14 @@ function main() {
 
 	let xray_bin = trim(str(g.xray_bin ?? '/usr/bin/xray'));
 	let asset_dir = trim(str(g.asset_dir ?? '/usr/share/xray'));
+	if (!is_valid_abs_path(xray_bin)) {
+		write_err('xray_bin 路径配置无效（仅允许绝对路径）');
+		return 1;
+	}
+	if (!is_valid_abs_path(asset_dir)) {
+		write_err('asset_dir 路径配置无效（仅允许绝对路径）');
+		return 1;
+	}
 	let socks_port = to_int(g.socks_port, 10808);
 	let tproxy_port = to_int(g.tproxy_port, 10809);
 	let outbound_mark = to_int(g.outbound_mark, 255);
@@ -374,6 +373,7 @@ function main() {
 	if (proxy_mode === 'tproxy' || proxy_mode === 'redirect') {
 		push(inbounds, {
 			tag: 'transparent-in',
+			listen: '127.0.0.1',
 			port: tproxy_port,
 			protocol: 'dokodemo-door',
 			settings: {
@@ -390,6 +390,28 @@ function main() {
 				}
 			}
 		});
+
+		if (proxy_mode === 'tproxy' && to_bool(g.ipv6_proxy)) {
+			push(inbounds, {
+				tag: 'transparent-in6',
+				listen: '::1',
+				port: tproxy_port,
+				protocol: 'dokodemo-door',
+				settings: {
+					network: 'tcp,udp',
+					followRedirect: true
+				},
+				sniffing: {
+					enabled: true,
+					destOverride: [ 'http', 'tls' ]
+				},
+				streamSettings: {
+					sockopt: {
+						tproxy: 'tproxy'
+					}
+				}
+			});
+		}
 	}
 
 	let config = {
@@ -411,7 +433,7 @@ function main() {
 		routing: build_routing(rules_cfg)
 	};
 
-	fs.mkdir(RUNTIME_DIR, 0o755);
+	fs.mkdir(RUNTIME_DIR, 0o700);
 	if (!fs.writefile(TMP_CONFIG_PATH, sprintf('%.2J\n', config))) {
 		write_err(`无法写入临时配置文件: ${TMP_CONFIG_PATH}`);
 		return 1;
@@ -440,6 +462,7 @@ function main() {
 		return 1;
 	}
 
+	try { fs.chmod(CONFIG_PATH, 0o600); } catch (e) {}
 	clear_err();
 	return 0;
 }
