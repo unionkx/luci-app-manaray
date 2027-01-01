@@ -91,11 +91,9 @@ function parse_json_safe(raw) {
 }
 
 function proc_cmdline(pid) {
-	// /proc/<pid>/cmdline 以 NUL 分隔参数
+	// /proc/<pid>/cmdline 以 NUL 分隔参数；直接返回原始内容即可用于 index() 匹配
 	let raw = fs.readfile(`/proc/${pid}/cmdline`);
-	if (!raw)
-		return '';
-	return replace(raw, /\0/g, ' ');
+	return raw ?? '';
 }
 
 function find_process_by_cmdline(needle) {

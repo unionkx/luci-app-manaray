@@ -92,7 +92,9 @@ apply_tproxy_soon() {
 			sleep 1
 		done
 		[ "$(uci -q get ${NAME}.global.enabled)" = "1" ] || { rm -f "$apply_pid_file"; exit 0; }
-		pidof xray >/dev/null 2>&1 || pidof "$(basename "$(uci -q get ${NAME}.global.xray_bin 2>/dev/null || echo /usr/bin/xray)")" >/dev/null 2>&1 || { rm -f "$apply_pid_file"; exit 0; }
+		ps w 2>/dev/null | grep 'xray run -c /var/etc/manaray/config.json' | grep -v grep >/dev/null 2>&1 || \
+			pidof "$(basename "$(uci -q get ${NAME}.global.xray_bin 2>/dev/null || echo /usr/bin/xray)")" >/dev/null 2>&1 || \
+			{ rm -f "$apply_pid_file"; exit 0; }
 		"$TPROXY_SCRIPT" start >/dev/null 2>&1 || logger -t "$NAME" "透明代理规则应用失败"
 		rm -f "$apply_pid_file"
 	) &
