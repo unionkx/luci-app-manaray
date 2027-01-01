@@ -4,6 +4,8 @@ on:
     branches:
       - ice
   pull_request:
+    branches:
+      - ice
   workflow_dispatch:
 
 permissions:
@@ -39,6 +41,23 @@ jobs:
             echo "check: $f"
             node --check "$f"
           done
+
+      - name: Depends consistency (Makefile vs build workflow)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re, pathlib
+          mk = pathlib.Path('Makefile').read_text()
+          m = re.search(r'^LUCI_DEPENDS:=(.*)$', mk, re.M)
+          assert m, 'LUCI_DEPENDS not found'
+          deps_mk = {t.lstrip('+') for t in m.group(1).split() if t}
+          wf = pathlib.Path('.github/workflows/build-apk-ice.yml').read_text()
+          m2 = re.search(r'"depends:([^"]+)"', wf)
+          assert m2, 'workflow depends not found'
+          deps_wf = set(m2.group(1).split())
+          assert deps_mk == deps_wf, f'depends mismatch: Makefile-only={sorted(deps_mk-deps_wf)} workflow-only={sorted(deps_wf-deps_mk)}'
+          print('depends consistent:', ' '.join(sorted(deps_mk)))
+          PY
 
       - name: Version format (yymmddhhmm + ice)
         run: |

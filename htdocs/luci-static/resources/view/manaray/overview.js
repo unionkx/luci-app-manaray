@@ -188,7 +188,8 @@ return view.extend({
 			var fresh = self.renderStatusCard(st || {});
 			container.parentNode.replaceChild(fresh, container);
 		}).catch(function(err) {
-			/* keep last rendered status on transient RPC errors */
+			var msg = _('状态查询失败：') + ((err && err.message) || _('未知错误'));
+			ui.addNotification(null, E('p', {}, msg), 'danger');
 		}).finally(function() {
 			pollBusy = false;
 		});

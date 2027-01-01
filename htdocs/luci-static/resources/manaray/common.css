@@ -61,7 +61,7 @@
 
 .manaray-nodes-wrap td.cbi-section-actions .cbi-button-edit,
 .manaray-subs-wrap td.cbi-section-actions .cbi-button-edit {
-	font-size: 0 !important;
+	font-size: 0;
 	line-height: 1.4;
 }
 .manaray-nodes-wrap td.cbi-section-actions .cbi-button-edit::after,
@@ -74,7 +74,7 @@
 .manaray-subs-wrap td.cbi-section-actions .cbi-button-remove,
 .manaray-nodes-wrap td.cbi-section-actions .cbi-button-negative,
 .manaray-subs-wrap td.cbi-section-actions .cbi-button-negative {
-	font-size: 0 !important;
+	font-size: 0;
 	line-height: 1.4;
 }
 .manaray-nodes-wrap td.cbi-section-actions .cbi-button-remove::after,

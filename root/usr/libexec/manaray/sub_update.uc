@@ -37,12 +37,26 @@ function is_http_url(url) {
 	if (type(url) !== 'string')
 		return false;
 	let s = trim(url);
-	if (match(s, /^https?:\/\/[^\s'"]+$/) == null)
+	// 注意：ucode 正则字符类内 \s 会按字面 s 匹配，必须用 POSIX [:space:] 类
+	if (match(s, /^https?:\/\/[^[:space:]'"]+$/) == null)
 		return false;
-	if (index(s, '@') >= 0)
+	// 仅拒绝 authority 中的 userinfo（@），路径/查询里的 @ 是合法字符
+	let rest = substr(s, index(s, '://') + 3);
+	let slash = index(rest, '/');
+	let authority = (slash >= 0) ? substr(rest, 0, slash) : rest;
+	if (index(authority, '@') >= 0)
 		return false;
-	let lower = lc(s);
-	if (match(lower, /^https?:\/\/(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|\[::1\]|\[fc|\[fd|\[fe80:)/) != null)
+	let host = lc(authority);
+	let colon = index(host, ':');
+	if (substr(host, 0, 1) === '[') {
+		let close = index(host, ']');
+		host = (close >= 0) ? substr(host, 0, close + 1) : host;
+	} else if (colon >= 0) {
+		host = substr(host, 0, colon);
+	}
+	if (host === 'localhost' || host === '::1' || host === '[::1]')
+		return false;
+	if (match(host, /^(127\.|0\.0\.0\.0$|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|\[fc|\[fd|\[fe80:)/) != null)
 		return false;
 	return true;
 }
@@ -53,8 +67,11 @@ function normalize_net(net) {
 		return 'tcp';
 	if (n === 'ws' || n === 'grpc' || n === 'httpupgrade' || n === 'tcp')
 		return n;
-	return 'tcp';
+	// 未支持的传输（如 xhttp/splithttp/kcp）返回 null，由调用方丢弃并计数，禁止静默降为 tcp
+	return null;
 }
+
+let dropped_nodes = 0;
 
 function normalize_sec(sec) {
 	let s = lc(trim(str(sec ?? 'none')));
@@ -68,7 +85,7 @@ function normalize_sec(sec) {
 }
 
 function base64_decode(input) {
-	let s = replace(trim(str(input ?? '')), /[\r\n\s]+/g, '');
+	let s = replace(trim(str(input ?? '')), /[[:space:]]+/g, '');
 	if (s === '')
 		return '';
 	s = replace(replace(s, /-/g, '+'), /_/g, '/');
@@ -200,6 +217,8 @@ function parse_vmess(line) {
 		return null;
 
 	let net = normalize_net(obj.net);
+	if (net == null)
+		return null;
 	let sec = (lc(str(obj.tls ?? '')) === 'tls') ? 'tls' : 'none';
 	let host = trim(str(obj.host ?? ''));
 	let path = trim(str(obj.path ?? '/'));
@@ -241,6 +260,8 @@ function parse_vless_or_trojan(line, proto) {
 
 	let q = p.query;
 	let net = normalize_net(q.type);
+	if (net == null)
+		return null;
 	let sec = normalize_sec(q.security);
 	let path = q.path || '/';
 	let host = q.host || '';
@@ -328,12 +349,13 @@ function parse_nodes(raw_text) {
 	if (text === '')
 		return [];
 
-	let has_scheme = (match(text, /(?:vmess|vless|trojan|ss):\/\//i) != null);
+	let has_scheme = (match(text, /(vmess|vless|trojan|ss):\/\//i) != null);
 	let expanded = has_scheme ? text : base64_decode(text);
 	if (expanded === '')
 		expanded = text;
 
 	let nodes = [];
+	dropped_nodes = 0;
 	for (let raw_line in split(expanded, /\r?\n/)) {
 		let line = trim(raw_line);
 		if (line === '')
@@ -351,6 +373,8 @@ function parse_nodes(raw_text) {
 
 		if (node)
 			push(nodes, node);
+		else if (match(line, /^[A-Za-z][A-Za-z0-9+.\-]*:\/\//) != null)
+			dropped_nodes++;
 	}
 	return nodes;
 }
@@ -362,7 +386,7 @@ function fetch_subscription(url, sub_id) {
 
 	if (fs.stat('/usr/bin/curl')) {
 		cmd = sprintf(
-			'curl -fsSL --connect-timeout 15 --max-time 60 --max-filesize %d -o %s %s',
+			'curl -fsSL --proto "=http,https" --max-redirs 5 --connect-timeout 15 --max-time 60 --max-filesize %d -o %s %s',
 			MAX_SUB_BYTES,
 			shell_quote(tmp_file),
 			shell_quote(url)
@@ -385,6 +409,7 @@ function fetch_subscription(url, sub_id) {
 		return { ok: false, err: '拉取订阅失败或内容为空/超限' };
 	}
 
+	try { fs.chmod(tmp_file, 0o600); } catch (e) { }
 	let content = fs.readfile(tmp_file) ?? '';
 	fs.unlink(tmp_file);
 	return { ok: true, content: content };
@@ -450,9 +475,14 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 	}
 
 	let old_nodes = [];
+	let current_id = trim(str(cursor.get(NAME, 'global', 'current_node') ?? ''));
+	let current_old = null;
 	cursor.foreach(NAME, 'node', function(s) {
-		if (s.sub_id === sub_id && s['.name'])
+		if (s.sub_id === sub_id && s['.name']) {
 			push(old_nodes, s['.name']);
+			if (s['.name'] === current_id)
+				current_old = cursor.get_all(NAME, current_id);
+		}
 	});
 	for (let name in old_nodes)
 		cursor.delete(NAME, name);
@@ -471,6 +501,28 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 		imported++;
 	}
 
+	// 当前节点若来自本订阅：优先按备注精确匹配、其次按协议/地址/端口迁移到新 section，
+	// 找不到则清空引用，避免悬空 current_node 导致生成失败、服务起不来
+	if (current_old != null) {
+		let found_any = null;
+		let found_exact = null;
+		cursor.foreach(NAME, 'node', function(s) {
+			if (s.sub_id !== sub_id)
+				return;
+			if (str(s.protocol ?? '') === str(current_old.protocol ?? '') &&
+				str(s.address ?? '') === str(current_old.address ?? '') &&
+				str(s.port ?? '') === str(current_old.port ?? '')) {
+				if (found_any == null)
+					found_any = s['.name'];
+				if (str(s.remark ?? '') === str(current_old.remark ?? ''))
+					found_exact = s['.name'];
+			}
+		});
+		cursor.set(NAME, 'global', 'current_node', found_exact ?? found_any ?? '');
+	}
+	if (dropped_nodes > 0)
+		system(sprintf('logger -t manaray-sub %s', shell_quote(`订阅 ${sub_id} 更新有 ${dropped_nodes} 个不支持/无效节点被丢弃`)));
+
 	let ts = now_timestamp();
 	cursor.set(NAME, sub_id, 'node_count', str(imported));
 	cursor.set(NAME, sub_id, 'last_update', ts);
@@ -480,9 +532,54 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 		return { ok: false, err: `订阅 ${sub_id} 节点已解析但 UCI 提交失败` };
 	}
 
+	// 匿名 section 的 cfg 名在提交后按文件顺序重新编号：用新 cursor 按
+	// url/name 找回订阅 section 的新名，回写节点 sub_id，并把 current_node
+	// 修正为新名（找不到则清空），避免悬空到已不存在的旧名上
+	{
+		let fresh = uci.cursor();
+		let fresh_sub = null;
+		fresh.foreach(NAME, 'subscribe', function(s) {
+			if (fresh_sub == null && str(s.url ?? '') === str(sub_cfg.url ?? '') && str(s.name ?? '') === str(sub_cfg.name ?? ''))
+				fresh_sub = s['.name'];
+		});
+		let changed = false;
+		if (fresh_sub != null && fresh_sub !== sub_id) {
+			fresh.foreach(NAME, 'node', function(s) {
+				if (s.sub_id === sub_id) {
+					fresh.set(NAME, s['.name'], 'sub_id', fresh_sub);
+					changed = true;
+				}
+			});
+			sub_id = fresh_sub;
+		}
+		if (current_old != null) {
+			let found_any = null;
+			let found_exact = null;
+			fresh.foreach(NAME, 'node', function(s) {
+				if (s.sub_id !== sub_id)
+					return;
+				if (str(s.protocol ?? '') === str(current_old.protocol ?? '') &&
+					str(s.address ?? '') === str(current_old.address ?? '') &&
+					str(s.port ?? '') === str(current_old.port ?? '')) {
+					if (found_any == null)
+						found_any = s['.name'];
+					if (str(s.remark ?? '') === str(current_old.remark ?? ''))
+						found_exact = s['.name'];
+				}
+			});
+			let target = found_exact ?? found_any ?? '';
+			if (trim(str(fresh.get(NAME, 'global', 'current_node') ?? '')) !== target) {
+				fresh.set(NAME, 'global', 'current_node', target);
+				changed = true;
+			}
+		}
+		if (changed)
+			fresh.commit(NAME);
+	}
+
 	system(sprintf('logger -t manaray-sub %s', shell_quote(`订阅 ${sub_id} 更新成功，导入 ${imported} 个节点`)));
 	fs.rmdir(lock_dir);
-	return { ok: true, count: imported, updated: ts };
+	return { ok: true, count: imported, updated: ts, dropped: dropped_nodes };
 }
 
 function main() {
@@ -505,7 +602,7 @@ function main() {
 			warn(res.err + '\n');
 			return 1;
 		}
-		print(`imported=${res.count} updated=${res.updated}\n`);
+		print(`imported=${res.count} updated=${res.updated} dropped=${res.dropped ?? 0}\n`);
 		return 0;
 	}
 

@@ -19,6 +19,7 @@ env:
 jobs:
   build-apk:
     name: Build APK
+    if: github.ref == 'refs/heads/ice'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -137,7 +138,7 @@ jobs:
             --info "license:AGPL-3.0-only" \
             --info "origin:github.com/unionkx/manaray" \
             --info "url:https://github.com/unionkx/manaray" \
-            --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci ip-full kmod-nft-tproxy curl ca-bundle" \
+            --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci ip-full kmod-nft-tproxy kmod-nft-socket curl ca-bundle" \
             --files "$PKGROOT" \
             --script "post-install:${GITHUB_WORKSPACE}/pkg-scripts/post-install" \
             --output "${DIST}/${PKG_NAME}_${VER}-r${REL}_all.apk"

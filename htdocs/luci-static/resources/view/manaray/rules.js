@@ -101,9 +101,10 @@ return view.extend({
 
 		addRuleListOption('direct_domain', _('直连域名'), 'geosite:private');
 		addRuleListOption('direct_ip', _('直连 IP / CIDR'), 'geoip:private');
-		addRuleListOption('proxy_domain', _('代理域名'), 'geosite:telegram');
-		addRuleListOption('proxy_ip', _('代理 IP / CIDR'), 'geoip:telegram');
+		addRuleListOption('proxy_domain', _('代理域名'), 'geosite:category-ads-all');
+		addRuleListOption('proxy_ip', _('代理 IP / CIDR'), 'geoip:cn');
 		addRuleListOption('block_domain', _('拦截域名'), 'geosite:category-ads-all');
+		addRuleListOption('block_ip', _('拦截 IP / CIDR'), 'geoip:private');
 
 		o = s.taboption('geo', form.DummyValue, 'geo_source', _('更新源'));
 		o.cfgvalue = function() { return 'v2rayA/dist-v2ray-rules-dat（Loyalsoldier）'; };
@@ -181,6 +182,9 @@ return view.extend({
 						_('当前源：') + src + ' · ' +
 						_('支持 GeoIP：') + (ipOk ? _('是') : _('否')) + ' · ' +
 						_('支持 GeoSite：') + _('是')), 'info');
+				}).catch(function(e) {
+					var msg = _('检查更新失败：') + ((e && e.message) ? e.message : _('未知错误'));
+					ui.addNotification(null, E('p', {}, msg), 'danger');
 				}).finally(function() {
 					checkBtn.disabled = false;
 				});

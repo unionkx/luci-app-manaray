@@ -20,7 +20,20 @@ var callClearSubNodes = rpc.declare({
 });
 
 function isValidHttpUrl(url) {
-	return /^https?:\/\/[^\s'"]+$/.test(String(url || '').trim());
+	var v = String(url || '').trim();
+	if (!/^https?:\/\/[^\s'"]+$/.test(v))
+		return false;
+	// 对齐后端 is_http_url：拒绝 localhost/内网地址
+	var rest = v.replace(/^https?:\/\//, '');
+	var authority = rest.split(/[/?#]/)[0];
+	var host = authority.split(':')[0];
+	if (host === 'localhost' || host === '::1' || host === '[::1]')
+		return false;
+	if (/^127\./.test(host) || /^10\./.test(host) ||
+		/^192\.168\./.test(host) || /^169\.254\./.test(host) ||
+		/^172\.(1[6-9]|2\d|3[01])\./.test(host))
+		return false;
+	return true;
 }
 
 return view.extend({

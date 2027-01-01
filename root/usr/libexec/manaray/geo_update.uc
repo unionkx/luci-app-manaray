@@ -48,7 +48,8 @@ function resolve_asset_dir(cursor) {
 }
 
 function resolve_source(cursor) {
-	return 'v2raya-dist-rules-dat';
+	let s = trim(str(cursor.get(NAME, 'rules', 'geo_source') ?? ''));
+	return URLS[s] ? s : 'v2raya-dist-rules-dat';
 }
 
 function file_exists(path) {
@@ -114,26 +115,89 @@ function run_cmd(argv) {
 	return { code: code, output: trim(text) };
 }
 
-function download(url, out_path) {
+function download(url, out_path, min_bytes) {
+	let min = (min_bytes != null) ? min_bytes : MIN_VALID_BYTES;
 	let has_curl = fs.stat('/usr/bin/curl')?.type === 'file' || fs.stat('/bin/curl')?.type === 'file';
 	let has_wget = fs.stat('/usr/bin/wget')?.type === 'file' || fs.stat('/bin/wget')?.type === 'file';
 	let res;
 	if (has_curl) {
 		res = run_cmd(['/usr/bin/curl', '-fL', '--connect-timeout', '15', '--retry', '1', '--max-time', '120', '-A', 'ManaRay/uci', '-o', out_path, url]);
-		if (res.code === 0 && file_size(out_path) >= MIN_VALID_BYTES)
+		if (res.code === 0 && file_size(out_path) >= min)
 			return { ok: true, tool: 'curl', code: 0, output: res.output };
 		try { fs.unlink(out_path); } catch (e) { }
 		if (!has_wget)
 			return { ok: false, tool: 'curl', code: res.code, output: res.output };
 	}
 	if (has_wget) {
-		res = run_cmd(['/usr/bin/wget', '-q', '--no-check-certificate', '-T', '20', '-t', '2', '-O', out_path, url]);
-		if (res.code === 0 && file_size(out_path) >= MIN_VALID_BYTES)
+		res = run_cmd(['/usr/bin/wget', '-q', '-T', '20', '-t', '2', '-O', out_path, url]);
+		if (res.code === 0 && file_size(out_path) >= min)
 			return { ok: true, tool: 'wget', code: 0, output: res.output };
 		try { fs.unlink(out_path); } catch (e) { }
 		return { ok: false, tool: 'wget', code: res.code, output: res.output };
 	}
 	return { ok: false, tool: 'none', code: 127, output: 'curl/wget not found' };
+}
+
+function compute_sha256(path) {
+	for (let cand in [ '/usr/bin/sha256sum', '/bin/sha256sum', 'sha256sum' ]) {
+		let res = run_cmd([cand, path]);
+		if (res.code === 0) {
+			let tok = split(res.output, /[[:space:]]+/)[0] ?? '';
+			if (match(tok, /^[0-9a-fA-F]{64}$/) != null)
+				return lower(tok);
+		}
+	}
+	return null;
+}
+
+function verify_sha256(url, local_path) {
+	let sum_path = local_path + '.sha256sum';
+	let dl = download(url + '.sha256sum', sum_path, 64);
+	if (!dl.ok)
+		return false;
+	let raw = trim(fs.readfile(sum_path) ?? '');
+	try { fs.unlink(sum_path); } catch (e) { }
+	let expect = lower(split(raw, /[[:space:]]+/)[0] ?? '');
+	if (match(expect, /^[0-9a-f]{64}$/) == null)
+		return false;
+	let actual = compute_sha256(local_path);
+	return actual != null && actual === expect;
+}
+
+function validate_with_xray(kind, candidate_tmp, asset_dir, cursor) {
+	let xray_bin = trim(str(cursor.get(NAME, 'global', 'xray_bin') ?? '/usr/bin/xray'));
+	if (xray_bin === '' || !fs.stat(xray_bin))
+		return { ok: true, skip: true };
+	let staging = RUNTIME_DIR + '/geo-test';
+	if (!ensure_dir(staging))
+		return { ok: true, skip: true };
+	let filename = (kind === 'geoip') ? 'geoip.dat' : 'geosite.dat';
+	let other = (kind === 'geoip') ? 'geosite.dat' : 'geoip.dat';
+	system(sprintf('rm -f %s %s %s %s', shell_quote(staging + '/' + filename), shell_quote(staging + '/' + other), shell_quote(staging + '/test.json'), shell_quote(staging + '/test.out')));
+	system(sprintf('ln -s %s %s', shell_quote(candidate_tmp), shell_quote(staging + '/' + filename)));
+	let has_other = file_exists(asset_dir + '/' + other);
+	if (has_other)
+		system(sprintf('ln -s %s %s', shell_quote(asset_dir + '/' + other), shell_quote(staging + '/' + other)));
+	let rules = [];
+	if (has_other)
+		push(rules, { type: 'field', domain: [ 'geosite:cn' ], outboundTag: 'direct' });
+	if (kind === 'geoip' || has_other)
+		push(rules, { type: 'field', ip: [ 'geoip:cn' ], outboundTag: 'direct' });
+	if (kind === 'geosite' && !has_other)
+		push(rules, { type: 'field', domain: [ 'geosite:cn' ], outboundTag: 'direct' });
+	let test_cfg = {
+		inbounds: [],
+		outbounds: [ { tag: 'direct', protocol: 'freedom' } ],
+		routing: { domainStrategy: 'IPIfNonMatch', rules: rules }
+	};
+	let cfg_path = staging + '/test.json';
+	let ok = false;
+	if (fs.writefile(cfg_path, sprintf('%.2J\n', test_cfg))) {
+		let cmd = sprintf('XRAY_LOCATION_ASSET=%s %s run -test -c %s >%s 2>&1', shell_quote(staging), shell_quote(xray_bin), shell_quote(cfg_path), shell_quote(staging + '/test.out'));
+		ok = (system(cmd) === 0);
+	}
+	system(sprintf('rm -f %s %s %s %s', shell_quote(staging + '/' + filename), shell_quote(staging + '/' + other), shell_quote(cfg_path), shell_quote(staging + '/test.out')));
+	return { ok: ok };
 }
 
 function log_info(msg) {
@@ -178,12 +242,23 @@ function update_file(kind, filename) {
 		return { ok: false, code: 5, message: msg };
 	}
 
-	if (file_exists(dest)) {
-		try { fs.unlink(dest + '.bak'); } catch (e) { }
-		fs.rename(dest, dest + '.bak');
+	if (!verify_sha256(url, tmp)) {
+		try { fs.unlink(tmp); } catch (e) { }
+		let msg = `${kind} sha256 校验失败，已拒绝应用`;
+		log_err(msg);
+		return { ok: false, code: 7, message: msg };
 	}
+
+	let val = validate_with_xray(kind, tmp, asset_dir, cursor);
+	if (!val.ok) {
+		try { fs.unlink(tmp); } catch (e) { }
+		let msg = `${kind} 未通过 xray run -test 校验，已拒绝应用`;
+		log_err(msg);
+		return { ok: false, code: 8, message: msg };
+	}
+
+	// 同一文件系统上的 rename 覆盖目标是原子的，失败时旧文件保持不变
 	if (!fs.rename(tmp, dest)) {
-		try { fs.rename(dest + '.bak', dest); } catch (e) { }
 		try { fs.unlink(tmp); } catch (e) { }
 		let msg = `${kind} 写入失败: ${dest}`;
 		log_err(msg);
@@ -215,23 +290,43 @@ function run_update(kind) {
 }
 
 function main(argv) {
-	let action = (length(argv) > 1) ? argv[1] : '';
+	let action = (length(argv) > 0) ? argv[0] : '';
 	if (action === 'status') {
 		print(sprintf('%J', read_status()));
 		return 0;
 	}
-	if (action !== 'geoip' && action !== 'geosite') {
-		print('用法: geo_update.uc <geoip|geosite|status>\n');
+	if (action !== 'geoip' && action !== 'geosite' && action !== 'all') {
+		print('用法: geo_update.uc <geoip|geosite|all|status>\n');
 		return 2;
 	}
 
-	// prevent concurrent runs
+	// prevent concurrent runs（状态超过 10 分钟未更新视为僵死，允许接管）
 	let st = read_status();
 	if (st && st.running) {
-		// stale guard: if started too long ago (>10 min), allow
-		// (no reliable pid check here; keep simple)
-		print((action === 'geoip' ? 'GeoIP' : 'GeoSite') + ' 更新正在进行中，请稍候');
-		return 3;
+		let fst = fs.stat(STATUS_FILE);
+		let stale = !!(fst && fst.mtime && (time() - fst.mtime) > 600);
+		if (!stale) {
+			print('Geo 更新正在进行中，请稍候');
+			return 3;
+		}
+	}
+
+	if (action === 'all') {
+		let started_at = now();
+		write_status({ running: true, kind: 'all', source: '', ok: null, message: 'GeoIP/GeoSite 更新中...', started_at: started_at, finished_at: '' });
+		let r1 = update_file('geoip', 'geoip.dat');
+		let r2 = update_file('geosite', 'geosite.dat');
+		let ok = !!(r1.ok && r2.ok);
+		write_status({
+			running: false, kind: 'all',
+			source: r2.source ?? r1.source ?? '',
+			ok: ok, code: ok ? 0 : ((r1.code && r1.code !== 0) ? r1.code : (r2.code ?? 1)),
+			message: (r1.message ?? '') + '；' + (r2.message ?? ''),
+			path: '', bytes: (r1.bytes ?? 0) + (r2.bytes ?? 0),
+			started_at: started_at, finished_at: now()
+		});
+		print((r1.message ?? '') + '\n' + (r2.message ?? '') + '\n');
+		return ok ? 0 : 1;
 	}
 
 	let res = run_update(action);
@@ -239,4 +334,4 @@ function main(argv) {
 	return res.ok ? 0 : 1;
 }
 
-exit(main(argv));
+exit(main(ARGV ?? []));

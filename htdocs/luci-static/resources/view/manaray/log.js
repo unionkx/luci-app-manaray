@@ -120,6 +120,7 @@ return view.extend({
 				loadLog(currentKey);
 			}
 		}, [
+			E('option', { 'value': '10' }, '10 ' + _('行')),
 			E('option', { 'value': '100' }, '100 ' + _('行')),
 			E('option', { 'value': '200', 'selected': 'selected' }, '200 ' + _('行')),
 			E('option', { 'value': '500' }, '500 ' + _('行'))
@@ -143,6 +144,11 @@ return view.extend({
 				E('tr', { 'class': 'tr' }, [
 					E('td', { 'class': 'td' }, _('透明代理')),
 					E('td', { 'class': 'td' }, (st.tproxy_mode || 'stopped').toUpperCase())
+				]),
+				E('tr', { 'class': 'tr' }, [
+					E('td', { 'class': 'td', 'style': 'width:22%' }, _('Flow Offloading')),
+					E('td', { 'class': 'td' }, st.flow_offloading ? _('已开启（可能绕过透明代理，请在防火墙中关闭）') : _('关闭'))
+
 				])
 			]),
 			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px' }, [
