@@ -29,7 +29,7 @@ apk add --allow-untrusted --no-network /tmp/luci-app-manaray_*.apk
 
 ## 3. 使用
 
-1. **添加节点**：在「节点」页手动新增节点，或在「订阅」页添加订阅地址并更新（支持 vmess/vless/trojan/ss 分享链接）。
+1. **添加节点**：在「节点」页手动新增节点（支持 VLESS/VMess/Trojan/Shadowsocks）。
 2. **选择节点**：在「节点」页将目标节点设为当前节点。
 3. **更新 Geo 数据（首次使用建议）**：在「分流规则」页点击更新 GeoIP/GeoSite。`/usr/share/xray` 目录若不存在，点击更新时会自动创建；更新成功后会写入对应 `*.dat` 文件。
 4. **设置分流**：在「分流规则」页选择模式（`bypass_cn` / `gfw` / `global`）并按需填写自定义规则，保存并应用。

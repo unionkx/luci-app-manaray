@@ -26,14 +26,6 @@
 			"path": "manaray/nodes"
 		}
 	},
-	"admin/services/manaray/subscribe": {
-		"title": "订阅",
-		"order": 30,
-		"action": {
-			"type": "view",
-			"path": "manaray/subscribe"
-		}
-	},
 	"admin/services/manaray/rules": {
 		"title": "分流规则",
 		"order": 40,

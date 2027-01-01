@@ -11,8 +11,7 @@
 					"tail_log",
 					"logs",
 					"check_geo_update",
-					"geo_update_status",
-					"subscribe_update_status"
+					"geo_update_status"
 				]
 			}
 		},
@@ -25,9 +24,6 @@
 					"test_proxy",
 					"service_action",
 					"set_current_node",
-					"update_subscribe",
-					"update_sub",
-					"clear_sub_nodes",
 					"update_geoip",
 					"update_geosite"
 				]

@@ -11,7 +11,6 @@ const GEN_ERR_FILE = `${RUNTIME_DIR}/gen.err`;
 const TEST_LOG_FILE = `${RUNTIME_DIR}/test.log`;
 const TPROXY_STATE_FILE = `${RUNTIME_DIR}/tproxy.state`;
 const INIT_SCRIPT = '/etc/init.d/manaray';
-const SUB_SCRIPT = '/usr/libexec/manaray/sub_update.uc';
 const GEO_SCRIPT = '/usr/libexec/manaray/geo_update.uc';
 const DEFAULT_XRAY_BIN = '/usr/bin/xray';
 const DEFAULT_ASSET_DIR = '/usr/share/xray';
@@ -202,30 +201,6 @@ function count_uci_sections(cursor, section_type) {
 	return count;
 }
 
-function normalize_sub_result(sub_id, raw_code, raw_output, cursor, stable) {
-	let sub_cfg = null;
-	if (stable != null) {
-		cursor.foreach(NAME, 'subscribe', function(s) {
-			if (sub_cfg == null && str(s.url ?? '') === str(stable.url ?? '') && str(s.name ?? '') === str(stable.name ?? ''))
-				sub_cfg = s;
-		});
-	}
-	if (sub_cfg == null && sub_id && is_valid_id(sub_id))
-		sub_cfg = cursor.get_all(NAME, sub_id);
-	let node_count = sub_cfg ? int(sub_cfg.node_count ?? 0) : 0;
-	let updated = sub_cfg ? str(sub_cfg.last_update ?? '') : '';
-	let ok = (raw_code === 0);
-	let msg = ok ? '订阅更新完成' : (raw_output !== '' ? raw_output : '订阅更新失败');
-	msg = replace(msg, /https?:\/\/[^[:space:]'"]+/g, '[REDACTED_URL]');
-	return {
-		ok: ok,
-		code: raw_code,
-		sub_id: sub_id ?? '',
-		count: node_count,
-		updated: updated,
-		message: msg
-	};
-}
 
 function safe_commit(cursor) {
 	let ok = cursor.commit(NAME);
@@ -289,7 +264,6 @@ const methods = {
 				current_node: current_node_id,
 				current_node_label: current_node_label,
 				node_count: count_uci_sections(cursor, 'node'),
-				sub_count: count_uci_sections(cursor, 'subscribe'),
 				rule_mode: str(rules.mode ?? 'bypass_cn'),
 				geo_source: ALLOWED_GEO_SOURCES[str(rules.geo_source ?? '')] ? str(rules.geo_source) : 'v2raya-dist-rules-dat',
 				flow_offloading: (str(cursor.get('firewall', '@defaults[0]', 'flow_offloading') ?? '0') === '1' || str(cursor.get('firewall', '@defaults[0]', 'flow_offloading_hw') ?? '0') === '1'),
@@ -480,136 +454,6 @@ const methods = {
 		}
 	},
 
-	subscribe_update_status: {
-		call: function() {
-			let raw = trim(fs.readfile('/tmp/manaray-sub-update.json') ?? '');
-			if (raw === '')
-				return { ok: true, running: false, message: '' };
-			let obj = parse_json_safe(raw);
-			if (obj == null)
-				return { ok: true, running: false, message: '' };
-			if (obj.running) {
-				// 脚本异常退出时状态可能残留；超过 10 分钟视为僵死
-				let st = fs.stat('/tmp/manaray-sub-update.json');
-				let stale = !!(st && st.mtime && (time() - st.mtime) > 600);
-				let proc = exec_capture("ps w 2>/dev/null | grep '/usr/libexec/manaray/sub_update[.]uc' | grep -v grep >/dev/null 2>&1; echo $?");
-				if (stale || trim(proc.output) === '1') {
-					obj.running = false;
-					obj.ok = false;
-					obj.code = obj.code ?? 1;
-					obj.message = obj.message || '订阅更新进程已退出，请重试';
-					obj.stale = true;
-				}
-			}
-			obj.ok_status = true;
-			return obj;
-		}
-	},
-
-	update_subscribe: {
-		args: { sub_id: 'string', force: 'string' },
-		call: function(req) {
-			let sub_id = trim(str(req?.args?.sub_id ?? ''));
-			let force = trim(str(req?.args?.force ?? '0'));
-			let force_arg = (force === '1' || force === 'true') ? ' --force' : '';
-			let cursor = uci.cursor();
-
-			if (sub_id !== '') {
-				if (!is_valid_id(sub_id))
-					return { ok: false, code: 1, sub_id: '', count: 0, updated: '', message: '无效的订阅 ID' };
-				let sec = cursor.get_all(NAME, sub_id);
-				if (!sec || sec['.type'] !== 'subscribe')
-					return { ok: false, code: 1, sub_id: sub_id, count: 0, updated: '', message: '订阅不存在' };
-			}
-
-			let raw = trim(fs.readfile('/tmp/manaray-sub-update.json') ?? '');
-			let st = parse_json_safe(raw);
-			if (st && st.running) {
-				let fst = fs.stat('/tmp/manaray-sub-update.json');
-				let stale = !!(fst && fst.mtime && (time() - fst.mtime) > 600);
-				let proc = exec_capture("ps w 2>/dev/null | grep '/usr/libexec/manaray/sub_update[.]uc' | grep -v grep >/dev/null 2>&1; echo $?");
-				if (!stale && trim(proc.output) !== '1')
-					return { ok: true, started: false, running: true, sub_id: sub_id, message: '已有订阅更新任务进行中，请稍候' };
-			}
-
-			fs.mkdir('/tmp', 0o755);
-			let started_at = trim(exec_capture('date "+%Y-%m-%d %H:%M:%S"').output);
-			fs.writefile('/tmp/manaray-sub-update.json.tmp', sprintf('%J', {
-				running: true,
-				ok: null,
-				code: 0,
-				sub_id: sub_id,
-				count: 0,
-				updated: '',
-				message: sub_id !== '' ? '订阅更新已启动，请稍候...' : '全部订阅更新已启动，请稍候...',
-				started_at: started_at,
-				finished_at: ''
-			}));
-			fs.rename('/tmp/manaray-sub-update.json.tmp', '/tmp/manaray-sub-update.json');
-
-			if (sub_id !== '')
-				system(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update ${shell_quote(sub_id)}${force_arg} >/tmp/manaray-sub-update.log 2>&1 &`);
-			else
-				system(`/usr/bin/ucode ${shell_quote(SUB_SCRIPT)} update-all${force_arg} >/tmp/manaray-sub-update.log 2>&1 &`);
-
-			return {
-				ok: true,
-				started: true,
-				running: true,
-				sub_id: sub_id,
-				message: sub_id !== '' ? '订阅更新已启动，请稍候...' : '全部订阅更新已启动，请稍候...'
-			};
-		}
-	},
-
-	clear_sub_nodes: {
-		args: { sub_id: 'string' },
-		call: function(req) {
-			let sub_id = trim(str(req?.args?.sub_id ?? ''));
-			if (!is_valid_id(sub_id))
-				return { ok: false, error: '无效的订阅 ID（不允许为空或非法字符）' };
-
-			let cursor = uci.cursor();
-			let sec = cursor.get_all(NAME, sub_id);
-			if (!sec || sec['.type'] !== 'subscribe')
-				return { ok: false, error: '订阅不存在' };
-
-			let removed = 0;
-			let to_delete = [];
-			cursor.foreach(NAME, 'node', function(s) {
-				if (s.sub_id === sub_id && s['.name'])
-					push(to_delete, s['.name']);
-			});
-
-			for (let name in to_delete) {
-				cursor.delete(NAME, name);
-				removed++;
-			}
-
-			// 当前节点若被一并清理，同步清空引用，避免悬空
-			let cur_node = trim(str(cursor.get(NAME, 'global', 'current_node') ?? ''));
-			if (cur_node !== '') {
-				for (let name in to_delete) {
-					if (name === cur_node)
-						cursor.set(NAME, 'global', 'current_node', '');
-				}
-			}
-
-			cursor.set(NAME, sub_id, 'node_count', '0');
-			let committed = safe_commit(cursor);
-			if (!committed)
-				return { ok: false, error: 'UCI 提交失败，节点清理结果未保存' };
-
-			trigger_reload_best_effort();
-			return {
-				ok: true,
-				sub_id: sub_id,
-				removed: removed,
-				message: `已清理 ${removed} 个订阅节点`
-			};
-		}
-	},
-
 	check_geo_update: {
 		call: function() {
 			let cursor = uci.cursor();
@@ -706,8 +550,6 @@ const methods = {
 	}
 };
 
-// 兼容保留别名：前端使用 update_subscribe，保留 update_sub 供旧调用方/外部调用
-methods.update_sub = methods.update_subscribe;
 
 return { 'luci.manaray': methods };
 
