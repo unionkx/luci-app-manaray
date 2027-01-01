@@ -57,7 +57,7 @@ return view.extend({
 		o.validate = function(section_id, value) {
 			var v = String(value || '').trim();
 			if (v.length > 253) return _('服务器地址过长');
-			if (v && !/^[A-Za-z0-9._:\\[\\]-]+$/.test(v)) return _('服务器地址包含非法字符');
+			if (v && !/^[A-Za-z0-9._:-]+$/.test(v)) return _('服务器地址包含非法字符');
 			return true;
 		};
 
@@ -267,6 +267,7 @@ return view.extend({
 		});
 	}
 });
+
 
 
 

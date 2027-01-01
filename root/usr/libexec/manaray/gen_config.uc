@@ -165,7 +165,7 @@ function build_proxy_outbound(node, outbound_mark) {
 
 	if (addr === '')
 		return { err: '当前节点缺少服务器地址 (address)' };
-	if (length(addr) > 253 || match(addr, /^[A-Za-z0-9._:\[\]-]+$/) == null)
+	if (length(addr) > 253 || match(addr, /^[A-Za-z0-9._:-]+$/) == null)
 		return { err: '当前节点服务器地址格式无效' };
 	if (!is_valid_port(port))
 		return { err: '当前节点端口无效 (需为 1-65535)' };
@@ -486,3 +486,4 @@ function main() {
 }
 
 exit(main());
+
