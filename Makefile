@@ -5,7 +5,7 @@ LUCI_DEPENDS:=+luci-base +ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus +ip
 LUCI_PKGARCH:=all
 
 PKG_NAME:=luci-app-manaray
-PKG_VERSION:=2701020130ice2
+PKG_VERSION:=2701020200ice2
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=unionkx
@@ -13,4 +13,5 @@ PKG_MAINTAINER:=unionkx
 include $(TOPDIR)/feeds/luci/luci.mk
 
 # call BuildPackage - OpenWrt buildroot signature
+
 

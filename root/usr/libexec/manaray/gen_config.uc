@@ -355,9 +355,9 @@ function main() {
 	let tproxy_port = to_int(g.tproxy_port, 10809);
 	let outbound_mark = to_int(g.outbound_mark, 255);
 	let proxy_mode = lc(g.proxy_mode ?? 'tproxy');
-	let loglevel = lc(g.loglevel ?? 'warning');
+	let loglevel = lc(g.loglevel ?? 'error');
 	if (loglevel !== 'debug' && loglevel !== 'info' && loglevel !== 'warning' && loglevel !== 'error' && loglevel !== 'none')
-		loglevel = 'warning';
+		loglevel = 'error';
 
 	if (!is_valid_port(socks_port) || !is_valid_port(tproxy_port)) {
 		write_err('SOCKS5 或透明代理端口配置无效');

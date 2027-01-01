@@ -11,7 +11,7 @@ config global 'global'
 	option route_table '100'
 	option outbound_mark '255'
 	option asset_dir '/usr/share/xray'
-	option loglevel 'warning'
+	option loglevel 'error'
 	option dns_foreign '1.1.1.1'
 	option dns_domestic '223.5.5.5'
 

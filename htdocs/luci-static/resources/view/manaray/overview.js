@@ -281,7 +281,7 @@ return view.extend({
 		o.value('warning', 'warning');
 		o.value('error', 'error');
 		o.value('none', 'none');
-		o.default = 'warning';
+		o.default = 'error';
 		o.rmempty = false;
 
 		var r = m.section(form.NamedSection, 'rules', 'rules', _('分流模式'));
@@ -308,3 +308,4 @@ return view.extend({
 		});
 	}
 });
+
