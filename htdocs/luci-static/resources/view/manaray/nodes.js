@@ -21,7 +21,7 @@ return view.extend({
 		var self = this;
 
 		var m = new form.Map('manaray', _('节点管理'),
-			_('维护手动添加或订阅导入的 Xray 出站节点（兼容 Xray v26.11.9 vnext/servers 配置）。'));
+			_('维护手动添加的 Xray 出站节点（兼容 Xray v26.11.9 vnext/servers 配置）。'));
 
 		var s = m.section(form.GridSection, 'node', _('节点列表'));
 		s.anonymous = true;

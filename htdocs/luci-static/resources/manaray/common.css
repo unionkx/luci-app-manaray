@@ -31,8 +31,7 @@
 	padding: 12px;
 }
 
-.manaray-nodes-wrap .cbi-section-table .btn + .btn,
-.manaray-subs-wrap .cbi-section-table .btn + .btn {
+.manaray-nodes-wrap .cbi-section-table .btn + .btn {
 	margin-left: 4px;
 }
 
@@ -47,40 +46,32 @@
 	word-break: break-word;
 }
 
-/* 节点/订阅列表：操作按钮中文化与防溢出 */
-.manaray-nodes-wrap .cbi-section-table,
-.manaray-subs-wrap .cbi-section-table {
+/* 节点列表：操作按钮中文化与防溢出 */
+.manaray-nodes-wrap .cbi-section-table {
 	table-layout: auto;
 }
 
-.manaray-nodes-wrap td.cbi-section-actions,
-.manaray-subs-wrap td.cbi-section-actions {
+.manaray-nodes-wrap td.cbi-section-actions {
 	white-space: nowrap;
 	min-width: 120px;
 }
 
-.manaray-nodes-wrap td.cbi-section-actions .cbi-button-edit,
-.manaray-subs-wrap td.cbi-section-actions .cbi-button-edit {
+.manaray-nodes-wrap td.cbi-section-actions .cbi-button-edit {
 	font-size: 0;
 	line-height: 1.4;
 }
-.manaray-nodes-wrap td.cbi-section-actions .cbi-button-edit::after,
-.manaray-subs-wrap td.cbi-section-actions .cbi-button-edit::after {
+.manaray-nodes-wrap td.cbi-section-actions .cbi-button-edit::after {
 	content: '编辑';
 	font-size: 12px;
 }
 
 .manaray-nodes-wrap td.cbi-section-actions .cbi-button-remove,
-.manaray-subs-wrap td.cbi-section-actions .cbi-button-remove,
-.manaray-nodes-wrap td.cbi-section-actions .cbi-button-negative,
-.manaray-subs-wrap td.cbi-section-actions .cbi-button-negative {
+.manaray-nodes-wrap td.cbi-section-actions .cbi-button-negative {
 	font-size: 0;
 	line-height: 1.4;
 }
 .manaray-nodes-wrap td.cbi-section-actions .cbi-button-remove::after,
-.manaray-subs-wrap td.cbi-section-actions .cbi-button-remove::after,
-.manaray-nodes-wrap td.cbi-section-actions .cbi-button-negative::after,
-.manaray-subs-wrap td.cbi-section-actions .cbi-button-negative::after {
+.manaray-nodes-wrap td.cbi-section-actions .cbi-button-negative::after {
 	content: '删除';
 	font-size: 12px;
 }

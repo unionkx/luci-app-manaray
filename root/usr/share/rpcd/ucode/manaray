@@ -433,10 +433,10 @@ const methods = {
 		call: function() {
 			let raw = trim(fs.readfile('/tmp/manaray-geo-update.json') ?? '');
 			if (raw === '')
-				return { ok: true, running: false, message: '' };
+				return { ok: null, ok_status: true, running: false, message: '' };
 			let obj = parse_json_safe(raw);
 			if (obj == null)
-				return { ok: true, running: false, message: '' };
+				return { ok: null, ok_status: true, running: false, message: '' };
 			if (obj.running) {
 				if (!geo_process_running()) {
 					obj.running = false;
@@ -446,6 +446,8 @@ const methods = {
 				}
 			}
 			obj.ok_status = true;
+			if (obj.ok == null)
+				obj.ok = null;
 			return obj;
 		}
 	},
