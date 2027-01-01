@@ -84,3 +84,22 @@
 	content: '删除';
 	font-size: 12px;
 }
+
+/* 分流规则：路由策略字段两列排版（模式单独占满） */
+.manaray-rules-wrap [data-tab="routing"] {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	column-gap: 16px;
+	align-items: start;
+}
+.manaray-rules-wrap [data-tab="routing"] > .cbi-value {
+	margin: 0;
+}
+.manaray-rules-wrap [data-tab="routing"] > .cbi-value:first-child {
+	grid-column: 1 / -1;
+}
+@media (max-width: 900px) {
+	.manaray-rules-wrap [data-tab="routing"] {
+		grid-template-columns: 1fr;
+	}
+}
