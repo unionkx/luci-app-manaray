@@ -86,10 +86,14 @@ function read_status() {
 	let raw = trim(fs.readfile(STATUS_FILE) ?? '');
 	if (raw === '')
 		return { running: false, ok: null, message: '' };
-	let obj = json(raw);
-	if (type(obj) !== 'object')
+	try {
+		let obj = json(raw);
+		if (type(obj) !== 'object' || obj == null)
+			return { running: false, ok: null, message: '' };
+		return obj;
+	} catch (e) {
 		return { running: false, ok: null, message: '' };
-	return obj;
+	}
 }
 
 function read_backoff_state() {
