@@ -43,28 +43,42 @@ jobs:
       - name: ucode syntax check
         run: |
           set -euo pipefail
-          # ucode is not preinstalled on ubuntu runners; fetch the
-          # OpenWrt 25.12 ucode binary from the official release packages.
+          # Best-effort: fetch OpenWrt 25.12 ucode package and run syntax checks.
+          # Skip gracefully if the package/binary cannot be extracted on the runner.
+          BASE="https://downloads.openwrt.org/releases/25.12.7/packages/x86_64"
           mkdir -p /tmp/ucode-dl
-          UCCODE_URL=$(curl -fsSL "https://downloads.openwrt.org/releases/25.12.7/packages/x86_64/" | grep -o 'ucode_[^"]*_x86_64.apk' | head -1)
-          if [ -z "$UCCODE_URL" ]; then
+          PKG=$(curl -fsSL "${BASE}/" | grep -o 'ucode_[^"]*_x86_64.apk' | head -1 || true)
+          if [ -z "$PKG" ]; then
             echo "ucode package not found in mirror listing; skipping ucode syntax check"
             exit 0
           fi
-          curl -fsSL -o /tmp/ucode-dl/ucode.apk "$UCCODE_URL"
-          sudo apt-get install -y p7zip-full >/dev/null 2>&1 || true
-          rm -rf /tmp/ucode-extract && mkdir -p /tmp/ucode-extract
-          if command -v 7z >/dev/null 2>&1; then
-            7z x -y /tmp/ucode-dl/ucode.apk -o/tmp/ucode-extract >/dev/null 2>&1
-          else
-            bsdtar -xf /tmp/ucode-dl/ucode.apk -C /tmp/ucode-extract 2>/dev/null || true
-          fi
-          UCCODE_BIN=""
-          for c in $(find /tmp/ucode-extract -name 'ucode' -type f 2>/dev/null); do UCCODE_BIN="$c"; break; done
-          if [ -z "$UCCODE_BIN" ]; then
-            echo "ucode binary not found; skipping ucode syntax check"
+          if ! curl -fsSL -o /tmp/ucode-dl/ucode.apk "${BASE}/${PKG}"; then
+            echo "failed to download ucode package; skipping ucode syntax check"
             exit 0
           fi
+          rm -rf /tmp/ucode-extract && mkdir -p /tmp/ucode-extract
+          if command -v bsdtar >/dev/null 2>&1; then
+            bsdtar -xf /tmp/ucode-dl/ucode.apk -C /tmp/ucode-extract >/dev/null 2>&1 || true
+          fi
+          if ! find /tmp/ucode-extract -name 'ucode' -type f 2>/dev/null | grep -q .; then
+            sudo apt-get update >/dev/null 2>&1 || true
+            sudo apt-get install -y p7zip-full >/dev/null 2>&1 || true
+            if command -v 7z >/dev/null 2>&1; then
+              7z x -y /tmp/ucode-dl/ucode.apk -o/tmp/ucode-extract >/dev/null 2>&1 || true
+            fi
+          fi
+          UCCODE_BIN=""
+          for c in $(find /tmp/ucode-extract -type f \( -name 'ucode' -o -name 'ucode.bin' \) 2>/dev/null); do
+            if [ -x "$c" ] || file "$c" 2>/dev/null | grep -q 'ELF'; then
+              UCCODE_BIN="$c"
+              break
+            fi
+          done
+          if [ -z "$UCCODE_BIN" ]; then
+            echo "ucode binary not extractable on runner; skipping ucode syntax check"
+            exit 0
+          fi
+          chmod +x "$UCCODE_BIN" || true
           for f in $(find root/usr/libexec/manaray -name '*.uc') root/usr/share/rpcd/ucode/luci.manaray; do
             echo "check ucode syntax: $f"
             "$UCCODE_BIN" -c "$f"
