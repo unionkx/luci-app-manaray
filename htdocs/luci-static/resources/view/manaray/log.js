@@ -29,14 +29,6 @@ var callServiceAction = rpc.declare({
 	expect: {}
 });
 
-const LOG_TABS = [
-	{ key: 'manaray', label: 'ManaRay' },
-	{ key: 'xray', label: 'Xray' },
-	{ key: 'config', label: '配置摘要（已脱敏）' },
-	{ key: 'generr', label: '校验错误' },
-	{ key: 'testlog', label: '测试记录' }
-];
-
 function copyToClipboard(text) {
 	if (navigator.clipboard && navigator.clipboard.writeText) {
 		return navigator.clipboard.writeText(text).then(function() {
@@ -73,27 +65,14 @@ return view.extend({
 	render: function(data) {
 		var st = (data && data[0]) ? data[0] : {};
 		var initLog = (data && data[1]) ? (data[1].content || '') : '';
-		var currentKey = 'manaray';
 		var currentLines = '200';
 
 		var preEl = E('pre', {
 			'class': 'cbi-section manaray-log-pre'
 		}, initLog || _('暂无日志输出'));
 
-		var tabButtons = {};
-
-		function loadLog(key) {
-			currentKey = key;
-			LOG_TABS.forEach(function(t) {
-				var b = tabButtons[t.key];
-				if (!b)
-					return;
-				if (t.key === key)
-					b.classList.add('cbi-button-apply');
-				else
-					b.classList.remove('cbi-button-apply');
-			});
-			return callTailLog(key, currentLines).then(function(res) {
+		function loadLog() {
+			return callTailLog('manaray', currentLines).then(function(res) {
 				var text = (res && res.content) ? res.content : _('暂无日志输出');
 				preEl.textContent = text;
 			}).catch(function(err) {
@@ -101,23 +80,12 @@ return view.extend({
 			});
 		}
 
-		var tabBar = E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px' },
-			LOG_TABS.map(function(t) {
-				var btn = E('button', {
-					'class': 'btn cbi-button' + (t.key === currentKey ? ' cbi-button-apply' : ''),
-					'click': function() { loadLog(t.key); }
-				}, _(t.label));
-				tabButtons[t.key] = btn;
-				return btn;
-			})
-		);
-
 		var linesSelect = E('select', {
 			'class': 'cbi-input-select',
 			'style': 'width:auto',
 			'change': function() {
 				currentLines = String(this.value || '200');
-				loadLog(currentKey);
+				loadLog();
 			}
 		}, [
 			E('option', { 'value': '10' }, '10 ' + _('行')),
@@ -144,17 +112,12 @@ return view.extend({
 				E('tr', { 'class': 'tr' }, [
 					E('td', { 'class': 'td' }, _('透明代理')),
 					E('td', { 'class': 'td' }, (st.tproxy_mode || 'stopped').toUpperCase())
-				]),
-				E('tr', { 'class': 'tr' }, [
-					E('td', { 'class': 'td', 'style': 'width:22%' }, _('Flow Offloading')),
-					E('td', { 'class': 'td' }, st.flow_offloading ? _('已开启（可能绕过透明代理，请在防火墙中关闭）') : _('关闭'))
-
 				])
 			]),
 			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px' }, [
 				E('button', {
 					'class': 'btn cbi-button',
-					'click': function() { loadLog(currentKey); }
+					'click': function() { loadLog(); }
 				}, _('刷新日志')),
 				E('button', {
 					'class': 'btn cbi-button',
@@ -183,7 +146,7 @@ return view.extend({
 							ui.addNotification(null, E('p', {},
 								(res && res.ok) ? _('服务已重启') : _('重启失败：') + ((res && res.message) || '')),
 								(res && res.ok) ? 'info' : 'danger');
-							return loadLog(currentKey);
+							return loadLog();
 						}).catch(function(err) {
 							ui.addNotification(null, E('p', {}, _('重启失败：') + String(err && err.message || err)), 'danger');
 						});
@@ -198,7 +161,7 @@ return view.extend({
 							ui.addNotification(null, E('p', {},
 								(res && res.ok) ? (res.message || _('已清理')) : (_('清理失败：') + ((res && res.message) || ''))),
 								(res && res.ok) ? 'info' : 'danger');
-							return loadLog(currentKey);
+							return loadLog();
 						}).catch(function(err) {
 							ui.addNotification(null, E('p', {}, _('清理失败：') + String(err && err.message || err)), 'danger');
 						});
@@ -210,11 +173,10 @@ return view.extend({
 
 		var logSection = E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('日志输出')),
-			tabBar,
 			preEl
 		]);
 
-				var cssLink = document.querySelector('link[data-manaray-css="1"]');
+		var cssLink = document.querySelector('link[data-manaray-css="1"]');
 		if (!cssLink) {
 			cssLink = E('link', {
 				'rel': 'stylesheet',
@@ -230,4 +192,3 @@ return view.extend({
 		]);
 	}
 });
-
