@@ -457,11 +457,9 @@ function fetch_subscription(url, sub_id) {
 	let hdr_file = `${RUNTIME_DIR}/sub_${safe_id}.hdr`;
 	let code_file = `${RUNTIME_DIR}/sub_${safe_id}.code`;
 	let has_curl = fs.stat('/usr/bin/curl') || fs.stat('/bin/curl');
-	let has_wget = fs.stat('/usr/bin/wget') || fs.stat('/bin/wget');
-	let has_uclient = fs.stat('/bin/uclient-fetch') || fs.stat('/usr/bin/uclient-fetch');
 
-	if (!has_curl && !has_wget && !has_uclient)
-		return { ok: false, err: '未检测到 curl/wget/uclient-fetch' };
+	if (!has_curl)
+		return { ok: false, err: '未检测到 curl（订阅更新需要 curl 以安全处理重定向）' };
 
 	let current_url = trim(str(url ?? ''));
 	for (let hop = 0; hop <= 5; hop++) {
@@ -474,51 +472,19 @@ function fetch_subscription(url, sub_id) {
 
 		let http_code = 0;
 		let rc = 1;
-		if (has_curl) {
-			let cmd = sprintf(
-				'curl -sS --proto "=http,https" --connect-timeout 15 --max-time 60 --max-filesize %d -o %s -D %s -w "%%{http_code}" --max-redirs 0 %s >%s 2>/dev/null',
-				MAX_SUB_BYTES,
-				shell_quote(tmp_file),
-				shell_quote(hdr_file),
-				shell_quote(current_url),
-				shell_quote(code_file)
-			);
-			rc = system(cmd);
-			let code_raw = trim(fs.readfile(code_file) ?? '');
-			http_code = int(code_raw);
-			if (http_code != http_code)
-				http_code = 0;
-		} else if (has_wget) {
-			// wget: 通过 -S 把响应头写入 stderr（重定向到 hdr_file），--max-redirect=0 禁止自动跟随。
-			let cmd = sprintf(
-				'wget -S --max-redirect=0 -T 60 -O %s %s >%s 2>%s',
-				shell_quote(tmp_file),
-				shell_quote(current_url),
-				shell_quote(code_file),
-				shell_quote(hdr_file)
-			);
-			rc = system(cmd);
-			let hdr = str(fs.readfile(hdr_file) ?? '');
-			let m = match(hdr, /HTTP\/[0-9.]+[[:space:]]+([0-9]{3})/);
-			if (m && m[1] != null)
-				http_code = int(m[1]);
-			if (http_code != http_code)
-				http_code = 0;
-			// wget 返回非 0 也可能是 3xx（因为 max-redirect=0），有 Location 时按重定向处理。
-			if (http_code == 0 && rc === 0)
-				http_code = 200;
-		} else {
-			// uclient-fetch：无可靠头部/状态码控制；禁用自动重定向，避免 SSRF 绕过。
-			// 若服务端返回 3xx，uclient-fetch 可能失败；此时无法安全跟随，返回明确错误。
-			let cmd = sprintf(
-				'uclient-fetch -q -T 60 --max-redirect=0 -O %s %s >/dev/null 2>%s',
-				shell_quote(tmp_file),
-				shell_quote(current_url),
-				shell_quote(hdr_file)
-			);
-			rc = system(cmd);
-			http_code = (rc === 0) ? 200 : 0;
-		}
+		let cmd = sprintf(
+			'curl -sS --proto "=http,https" --connect-timeout 15 --max-time 60 --max-filesize %d -o %s -D %s -w "%%{http_code}" --max-redirs 0 %s >%s 2>/dev/null',
+			MAX_SUB_BYTES,
+			shell_quote(tmp_file),
+			shell_quote(hdr_file),
+			shell_quote(current_url),
+			shell_quote(code_file)
+		);
+		rc = system(cmd);
+		let code_raw = trim(fs.readfile(code_file) ?? '');
+		http_code = int(code_raw);
+		if (http_code != http_code)
+			http_code = 0;
 
 		if (http_code >= 301 && http_code <= 308 && http_code !== 304) {
 			if (hop >= 5) {
@@ -533,12 +499,6 @@ function fetch_subscription(url, sub_id) {
 			}
 			current_url = loc;
 			continue;
-		}
-
-		// 无 curl/wget 时若被 3xx 拒绝，给出明确提示
-		if (!has_curl && !has_wget && rc !== 0) {
-			for (let f in [tmp_file, hdr_file, code_file]) { if (fs.stat(f)) fs.unlink(f); }
-			return { ok: false, err: '拉取订阅失败（可能遇到重定向；当前系统缺少 curl/wget，无法安全跟随重定向）' };
 		}
 
 		let stf = fs.stat(tmp_file);

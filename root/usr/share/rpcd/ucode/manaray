@@ -93,8 +93,8 @@ function parse_json_safe(raw) {
 }
 
 function geo_process_running() {
-	// 方括号写法避免 pgrep 匹配到自身/父 shell 的命令行；须含 cron 的 all 模式
-	return system("pgrep -f 'geo_update[.]uc (geoip|geosite|all)' >/dev/null 2>&1") === 0;
+	// 避免匹配到检查命令自身
+	return system("ps w 2>/dev/null | grep '/usr/libexec/manaray/geo_update[.]uc' | grep -v grep >/dev/null 2>&1") === 0;
 }
 
 function redact_sensitive(text) {
@@ -492,7 +492,7 @@ const methods = {
 				// 脚本异常退出时状态可能残留；超过 10 分钟视为僵死
 				let st = fs.stat('/tmp/manaray-sub-update.json');
 				let stale = !!(st && st.mtime && (time() - st.mtime) > 600);
-				let proc = exec_capture("pgrep -f 'sub_update[.]uc (update|update-all)' >/dev/null 2>&1; echo $?");
+				let proc = exec_capture("ps w 2>/dev/null | grep '/usr/libexec/manaray/sub_update[.]uc' | grep -v grep >/dev/null 2>&1; echo $?");
 				if (stale || trim(proc.output) === '1') {
 					obj.running = false;
 					obj.ok = false;
@@ -527,7 +527,7 @@ const methods = {
 			if (st && st.running) {
 				let fst = fs.stat('/tmp/manaray-sub-update.json');
 				let stale = !!(fst && fst.mtime && (time() - fst.mtime) > 600);
-				let proc = exec_capture("pgrep -f 'sub_update[.]uc (update|update-all)' >/dev/null 2>&1; echo $?");
+				let proc = exec_capture("ps w 2>/dev/null | grep '/usr/libexec/manaray/sub_update[.]uc' | grep -v grep >/dev/null 2>&1; echo $?");
 				if (!stale && trim(proc.output) !== '1')
 					return { ok: true, started: false, running: true, sub_id: sub_id, message: '已有订阅更新任务进行中，请稍候' };
 			}
