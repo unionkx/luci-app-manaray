@@ -58,9 +58,16 @@ return view.extend({
 		addRuleListOption('block_domain', _('拦截域名'), 'geosite:category-ads-all');
 		addRuleListOption('block_ip', _('拦截 IP / CIDR'), 'geoip:private');
 
+		o = s.taboption('geo', form.DummyValue, '_asset_dir', _('目标目录'));
+		o.cfgvalue = function() {
+			return uci.get('manaray', 'global', 'asset_dir') || '/usr/share/xray';
+		};
+		o.write = null;
+
 		o = s.taboption('geo', form.DummyValue, 'geo_source', _('更新源'));
 		o.cfgvalue = function() { return 'v2rayA/dist-v2ray-rules-dat（Loyalsoldier）'; };
 		o.rmempty = false;
+		o.write = null;
 
 		o = s.taboption('geo', form.Flag, 'geo_auto_update', _('启用自动更新'));
 		o.default = '0';
@@ -110,16 +117,19 @@ return view.extend({
 			})
 		}, _('更新 GeoSite'));
 
-		var assetDir = uci.get('manaray', 'global', 'asset_dir') || '/usr/share/xray';
-		var geoCard = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('Geo 操作与目录状态')),
-			E('p', { 'class': 'cbi-map-descr' },
-				_('目标目录：') + assetDir),
-			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
-				ipBtn,
-				siteBtn
-			])
-		]);
+		o = s.taboption('geo', form.DummyValue, '_geo_actions', _('Geo 操作'));
+		o.rawhtml = true;
+		o.cfgvalue = function() { return ''; };
+		o.write = null;
+		o.render = function() {
+			return E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Geo 操作')),
+				E('div', { 'class': 'cbi-value-field', 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
+					ipBtn,
+					siteBtn
+				])
+			]);
+		};
 
 		return m.render().then(function(mapEl) {
 			var cssLink = document.querySelector('link[data-manaray-css="1"]');
@@ -131,10 +141,7 @@ return view.extend({
 				});
 				document.head.appendChild(cssLink);
 			}
-			return E('div', { 'class': 'manaray-rules-wrap manaray-view' }, [
-				mapEl,
-				geoCard
-			]);
+			return E('div', { 'class': 'manaray-rules-wrap manaray-view' }, [mapEl]);
 		});
 	}
 });
