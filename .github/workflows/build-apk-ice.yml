@@ -2,9 +2,15 @@ name: Build APK ice
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Create GitHub Release (正式版)'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -97,9 +103,7 @@ jobs:
           fi
 
           VER=$(sed -n 's/^PKG_VERSION:=//p' "${SRC}/Makefile" | head -n1)
-          REL=$(sed -n 's/^PKG_RELEASE:=//p' "${SRC}/Makefile" | head -n1)
           [ -n "$VER" ] || { echo "PKG_VERSION missing"; exit 1; }
-          [ -n "$REL" ] || REL=1
           # APK version must start with a digit; strip ice/ice2 prefix or suffix for internal version.
           APK_VER="$VER"
           case "$APK_VER" in
@@ -129,7 +133,7 @@ jobs:
 
           fakeroot "$APK" mkpkg \
             --info "name:${PKG_NAME}" \
-            --info "version:${APK_VER}-r${REL}" \
+            --info "version:${APK_VER}" \
             --info "description:ManaRay Xray client for LuCI (OpenWrt 25.12) ${VER}" \
             --info "arch:noarch" \
             --info "license:Apache-2.0" \
@@ -138,10 +142,11 @@ jobs:
             --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci ip-full kmod-nft-tproxy kmod-nft-socket curl ca-bundle" \
             --files "$PKGROOT" \
             --script "post-install:${GITHUB_WORKSPACE}/pkg-scripts/post-install" \
-            --output "${DIST}/${PKG_NAME}_${VER}-r${REL}_all.apk"
+            --output "${DIST}/${PKG_NAME}_${VER}_all.apk"
 
           ls -la "${DIST}/"
           (cd "${DIST}" && sha256sum ./*.apk > sha256sums.txt && sha256sum -c sha256sums.txt)
+          echo "PKG_VER=$VER" >> "$GITHUB_ENV"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -149,3 +154,16 @@ jobs:
           name: luci-app-manaray-ice
           path: dist/*
           if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: ${{ github.event.inputs.publish_release == 'true' }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.PKG_VER }}
+          name: ManaRay ${{ env.PKG_VER }}
+          prerelease: false
+          generate_release_notes: true
+          overwrite_files: true
+          files: |
+            dist/*.apk
+            dist/sha256sums.txt
