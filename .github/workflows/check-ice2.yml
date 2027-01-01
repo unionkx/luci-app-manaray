@@ -2,7 +2,7 @@ name: Check ice2
 on:
   push:
     branches:
-      - ice2
+      - ice22
   pull_request:
     branches:
       - ice2
@@ -18,33 +18,31 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: LF line endings (.sh/.uc)
+        run: |
+          set -euo pipefail
+          bad=0
+          while IFS= read -r -d '' f; do
+            if grep -l $'\r' "$f" >/dev/null 2>&1; then
+              echo "CRLF detected: $f"
+              bad=1
+            fi
+          done < <(find root -type f \( -name '*.sh' -o -name '*.uc' -o -path 'root/etc/init.d/*' -o -path 'root/etc/uci-defaults/*' -o -path 'root/etc/hotplug.d/firewall/*' -o -path 'root/usr/share/rpcd/ucode/*' \) -print0)
+          [ "$bad" -eq 0 ] || { echo "Please convert files above to LF."; exit 1; }
+
       - name: Shell syntax
         run: |
           set -euo pipefail
           sh -n root/etc/init.d/manaray
           sh -n root/etc/uci-defaults/40_luci-manaray
           sh -n root/usr/libexec/manaray/tproxy.sh
+          if [ -f root/usr/libexec/manaray/fw4-hook.sh ]; then sh -n root/usr/libexec/manaray/fw4-hook.sh; fi
           sh -n root/usr/libexec/manaray/dep_check.sh
+          if [ -f root/etc/hotplug.d/firewall/99-manaray ]; then sh -n root/etc/hotplug.d/firewall/99-manaray; fi
 
-      - name: JSON syntax
+      - name: ucode syntax (best-effort)
         run: |
           set -euo pipefail
-          python3 -m json.tool root/usr/share/luci/menu.d/luci-app-manaray.json >/dev/null
-          python3 -m json.tool root/usr/share/rpcd/acl.d/luci-app-manaray.json >/dev/null
-
-      - name: JS syntax
-        run: |
-          set -euo pipefail
-          for f in htdocs/luci-static/resources/view/manaray/*.js; do
-            echo "check: $f"
-            node --check "$f"
-          done
-
-      - name: ucode syntax check
-        run: |
-          set -euo pipefail
-          # Best-effort: fetch OpenWrt 25.12 ucode package and run syntax checks.
-          # Skip gracefully if the package/binary cannot be extracted on the runner.
           BASE="https://downloads.openwrt.org/releases/25.12.7/packages/x86_64"
           mkdir -p /tmp/ucode-dl
           PKG=$(curl -fsSL "${BASE}/" | grep -o 'ucode_[^"]*_x86_64.apk' | head -1 || true)
@@ -67,26 +65,68 @@ jobs:
               7z x -y /tmp/ucode-dl/ucode.apk -o/tmp/ucode-extract >/dev/null 2>&1 || true
             fi
           fi
-          UCCODE_BIN=""
+          UCODE_BIN=""
           for c in $(find /tmp/ucode-extract -type f \( -name 'ucode' -o -name 'ucode.bin' \) 2>/dev/null); do
             if [ -x "$c" ] || file "$c" 2>/dev/null | grep -q 'ELF'; then
-              UCCODE_BIN="$c"
+              UCODE_BIN="$c"
               break
             fi
           done
-          if [ -z "$UCCODE_BIN" ]; then
+          if [ -z "$UCODE_BIN" ]; then
             echo "ucode binary not extractable on runner; skipping ucode syntax check"
             exit 0
           fi
-          chmod +x "$UCCODE_BIN" || true
-          for f in $(find root/usr/libexec/manaray -name '*.uc') root/usr/share/rpcd/ucode/luci.manaray; do
+          chmod +x "$UCODE_BIN" || true
+          for f in $(find root/usr/libexec/manaray -name '*.uc') root/usr/share/rpcd/ucode/manaray; do
             echo "check ucode syntax: $f"
-            "$UCCODE_BIN" -c "$f"
+            "$UCODE_BIN" -c "$f"
           done
 
-      - name: Version format (yymmddhhmm + ice2 suffix)
+      - name: JSON syntax
+        run: |
+          set -euo pipefail
+          python3 -m json.tool root/usr/share/luci/menu.d/luci-app-manaray.json >/dev/null
+          python3 -m json.tool root/usr/share/rpcd/acl.d/luci-app-manaray.json >/dev/null
+
+      - name: JS syntax
+        run: |
+          set -euo pipefail
+          for f in htdocs/luci-static/resources/view/manaray/*.js; do
+            echo "check: $f"
+            node --check "$f"
+          done
+
+      - name: Depends consistency (Makefile vs build workflow)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re, pathlib
+          mk = pathlib.Path('Makefile').read_text()
+          m = re.search(r'^LUCI_DEPENDS:=(.*)$', mk, re.M)
+          assert m, 'LUCI_DEPENDS not found'
+          deps_mk = {t.lstrip('+') for t in m.group(1).split() if t}
+          wf = pathlib.Path('.github/workflows/build-apk-ice.yml').read_text()
+          m2 = re.search(r'"depends:([^"]+)"', wf)
+          assert m2, 'workflow depends not found'
+          deps_wf = set(m2.group(1).split())
+          assert deps_mk == deps_wf, f'depends mismatch: Makefile-only={sorted(deps_mk-deps_wf)} workflow-only={sorted(deps_wf-deps_mk)}'
+          print('depends consistent:', ' '.join(sorted(deps_mk)))
+          PY
+
+      - name: Version format (yymmddhhmm + ice)
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^PKG_VERSION:=//p' Makefile | head -n1)
           echo "PKG_VERSION=$ver"
-          echo "$ver" | grep -Eq '^[0-9]{10}ice2$'
+          echo "$ver" | grep -Eq '^[0-9]{10}ice$'
+
+      - name: Tag matches PKG_VERSION (tag push)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          ver=$(sed -n 's/^PKG_VERSION:=//p' Makefile | head -n1)
+          tag="${GITHUB_REF_NAME}"
+          echo "tag=$tag version=$ver"
+          [ "$tag" = "$ver" ] || { echo "Tag must equal PKG_VERSION"; exit 1; }
+
+
