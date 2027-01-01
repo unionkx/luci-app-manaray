@@ -22,7 +22,6 @@ const ALLOWED_ACTIONS = {
 	reload: true,
 	enable: true,
 	disable: true,
-	cleanup: true
 };
 
 const ALLOWED_LOG_FILES = {
@@ -164,12 +163,6 @@ function find_xray_pid(xray_bin) {
 	return 0;
 }
 
-function get_xray_version(xray_bin) {
-	if (!fs.stat(xray_bin))
-		return '未安装';
-	let res = exec_capture(shell_quote(xray_bin) + ' version 2>/dev/null | head -n 1');
-	return (res.code === 0 && res.output !== '') ? res.output : '未知版本';
-}
 
 function resolve_asset_dir(global_cfg) {
 	let dir = trim(str(global_cfg.asset_dir ?? DEFAULT_ASSET_DIR));
@@ -253,7 +246,6 @@ const methods = {
 				enabled: (str(g.enabled ?? '0') === '1'),
 				xray_bin: xray_bin,
 				xray_installed: !!fs.stat(xray_bin),
-				xray_version: get_xray_version(xray_bin),
 				asset_dir: asset_dir,
 				proxy_mode: proxy_mode,
 				ipv6_proxy: (str(g.ipv6_proxy ?? '0') === '1'),
@@ -266,7 +258,6 @@ const methods = {
 				node_count: count_uci_sections(cursor, 'node'),
 				rule_mode: str(rules.mode ?? 'bypass_cn'),
 				geo_source: ALLOWED_GEO_SOURCES[str(rules.geo_source ?? '')] ? str(rules.geo_source) : 'v2raya-dist-rules-dat',
-				flow_offloading: (str(cursor.get('firewall', '@defaults[0]', 'flow_offloading') ?? '0') === '1' || str(cursor.get('firewall', '@defaults[0]', 'flow_offloading_hw') ?? '0') === '1'),
 				geo_auto_update: (str(rules.geo_auto_update ?? '0') === '1'),
 				geo_auto_interval: str(rules.geo_auto_interval ?? 'weekly'),
 				geoip: geoip,
@@ -274,60 +265,6 @@ const methods = {
 				config_ready: !!fs.stat(CONFIG_JSON),
 				has_gen_error: (gen_err !== ''),
 				gen_error: gen_err
-			};
-		}
-	},
-
-	test_proxy: {
-		call: function() {
-			let cursor = uci.cursor();
-			let g = cursor.get_all(NAME, 'global') ?? {};
-			let socks_port = int(g.socks_port ?? 10808);
-			if (socks_port < 1 || socks_port > 65535)
-				socks_port = 10808;
-
-			let target = 'http://cp.cloudflare.com/generate_204';
-			let cmd = '';
-			if (fs.stat('/usr/bin/curl')) {
-				cmd = sprintf(
-					'curl -sS -o /dev/null -w "%%{http_code} %%{time_total}" --max-time 8 --socks5-hostname 127.0.0.1:%d %s',
-					socks_port,
-					shell_quote(target)
-				);
-			} else {
-				return {
-					ok: false,
-					code: 127,
-					latency_ms: 0,
-					message: '未检测到 curl，无法执行 SOCKS5 连通性测试'
-				};
-			}
-
-			let res = exec_capture(cmd);
-			let ts = trim(exec_capture('date "+%Y-%m-%d %H:%M:%S"').output);
-			let log_line = sprintf('[%s] test_proxy rc=%d out=%s\n', ts, res.code, res.output);
-			fs.mkdir(RUNTIME_DIR, 0o755);
-			fs.writefile(TEST_LOG_FILE, log_line);
-
-			if (res.code !== 0) {
-				return {
-					ok: false,
-					code: res.code,
-					latency_ms: 0,
-					message: res.output !== '' ? res.output : 'SOCKS5 连通性测试失败'
-				};
-			}
-
-			let parts = split(res.output, /[[:space:]]+/);
-			let http_code = int(parts[0] ?? 0);
-			let sec = num(parts[1] ?? 0, 0);
-			let latency_ms = (sec > 0) ? int(sec * 1000) : 0;
-
-			return {
-				ok: (http_code >= 200 && http_code < 400),
-				code: http_code,
-				latency_ms: latency_ms,
-				message: `HTTP ${http_code} (${latency_ms} ms)`
 			};
 		}
 	},
@@ -391,20 +328,6 @@ const methods = {
 			let action = lc(trim(str(req?.args?.action ?? '')));
 			if (!ALLOWED_ACTIONS[action])
 				return { ok: false, error: '非法的操作参数' };
-
-			if (action === 'cleanup') {
-				exec_capture(`${shell_quote(INIT_SCRIPT)} stop`);
-				exec_capture('/usr/libexec/manaray/tproxy.sh stop');
-				// 同步清理 Geo 自动更新 cron 残留，下次启动时按 UCI 配置重建
-				system('grep -v "# manaray-geo-auto-update" /etc/crontabs/root > /var/etc/manaray/crontab.tmp 2>/dev/null; mv /var/etc/manaray/crontab.tmp /etc/crontabs/root 2>/dev/null; /etc/init.d/cron reload >/dev/null 2>&1');
-				exec_capture(`rm -f ${shell_quote(RUNTIME_DIR + '/config.json')} ${shell_quote(RUNTIME_DIR + '/config.json.tmp')} ${shell_quote(RUNTIME_DIR + '/config.tmp.json')} ${shell_quote(RUNTIME_DIR + '/config.json.bak')} ${shell_quote(RUNTIME_DIR + '/gen.err')} ${shell_quote(RUNTIME_DIR + '/test.log')} ${shell_quote(RUNTIME_DIR + '/rpc_cmd.out')} ${shell_quote(RUNTIME_DIR)}/rpc_cmd.*.out`);
-				return {
-					ok: true,
-					action: action,
-					code: 0,
-					message: '已执行紧急清理（停止服务并清理运行态文件/透明代理规则）'
-				};
-			}
 
 			let enabled = trim(str((uci.cursor().get(NAME, 'global', 'enabled')) ?? '0'));
 			if ((action === 'start' || action === 'restart' || action === 'reload') && enabled !== '1') {

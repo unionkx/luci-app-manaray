@@ -3,29 +3,10 @@
 'require rpc';
 'require ui';
 
-var callStatus = rpc.declare({
-	object: 'luci.manaray',
-	method: 'status',
-	expect: {}
-});
-
 var callTailLog = rpc.declare({
 	object: 'luci.manaray',
 	method: 'tail_log',
 	params: [ 'file', 'lines' ],
-	expect: {}
-});
-
-var callTestProxy = rpc.declare({
-	object: 'luci.manaray',
-	method: 'test_proxy',
-	expect: {}
-});
-
-var callServiceAction = rpc.declare({
-	object: 'luci.manaray',
-	method: 'service_action',
-	params: [ 'action' ],
 	expect: {}
 });
 
@@ -56,15 +37,11 @@ function copyToClipboard(text) {
 
 return view.extend({
 	load: function() {
-		return Promise.all([
-			callStatus(),
-			callTailLog('manaray', '200')
-		]);
+		return callTailLog('manaray', '200');
 	},
 
-	render: function(data) {
-		var st = (data && data[0]) ? data[0] : {};
-		var initLog = (data && data[1]) ? (data[1].content || '') : '';
+	render: function(res) {
+		var initLog = (res && res.content) ? res.content : '';
 		var currentLines = '200';
 
 		var preEl = E('pre', {
@@ -72,8 +49,8 @@ return view.extend({
 		}, initLog || _('暂无日志输出'));
 
 		function loadLog() {
-			return callTailLog('manaray', currentLines).then(function(res) {
-				var text = (res && res.content) ? res.content : _('暂无日志输出');
+			return callTailLog('manaray', currentLines).then(function(r) {
+				var text = (r && r.content) ? r.content : _('暂无日志输出');
 				preEl.textContent = text;
 			}).catch(function(err) {
 				preEl.textContent = _('日志加载失败：') + String(err && err.message || err);
@@ -94,27 +71,9 @@ return view.extend({
 			E('option', { 'value': '500' }, '500 ' + _('行'))
 		]);
 
-		var diagSection = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('诊断摘要')),
-			E('table', { 'class': 'table' }, [
-				E('tr', { 'class': 'tr' }, [
-					E('td', { 'class': 'td', 'style': 'width:22%' }, _('服务状态')),
-					E('td', { 'class': 'td' }, st.running ? _('运行中') + ' (PID ' + st.pid + ')' : _('未运行'))
-				]),
-				E('tr', { 'class': 'tr' }, [
-					E('td', { 'class': 'td' }, _('Xray 版本')),
-					E('td', { 'class': 'td' }, st.xray_version || _('未知'))
-				]),
-				E('tr', { 'class': 'tr' }, [
-					E('td', { 'class': 'td' }, _('规则目录')),
-					E('td', { 'class': 'td' }, st.asset_dir || '/usr/share/xray')
-				]),
-				E('tr', { 'class': 'tr' }, [
-					E('td', { 'class': 'td' }, _('透明代理')),
-					E('td', { 'class': 'td' }, (st.tproxy_mode || 'stopped').toUpperCase())
-				])
-			]),
-			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px' }, [
+		var logSection = E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, _('日志输出')),
+			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px' }, [
 				E('button', {
 					'class': 'btn cbi-button',
 					'click': function() { loadLog(); }
@@ -127,52 +86,8 @@ return view.extend({
 						});
 					}
 				}, _('复制日志')),
-				E('button', {
-					'class': 'btn cbi-button cbi-button-apply',
-					'click': function() {
-						callTestProxy().then(function(res) {
-							ui.addNotification(null, E('p', {},
-								(res && res.ok ? _('测试通过：') : _('测试失败：')) + ((res && res.message) || '')),
-								(res && res.ok) ? 'info' : 'danger');
-						}).catch(function(err) {
-							ui.addNotification(null, E('p', {}, _('测试失败：') + String(err && err.message || err)), 'danger');
-						});
-					}
-				}, _('测试连通性')),
-				E('button', {
-					'class': 'btn cbi-button cbi-button-action',
-					'click': function() {
-						callServiceAction('restart').then(function(res) {
-							ui.addNotification(null, E('p', {},
-								(res && res.ok) ? _('服务已重启') : _('重启失败：') + ((res && res.message) || '')),
-								(res && res.ok) ? 'info' : 'danger');
-							return loadLog();
-						}).catch(function(err) {
-							ui.addNotification(null, E('p', {}, _('重启失败：') + String(err && err.message || err)), 'danger');
-						});
-					}
-				}, _('重启服务')),
-				E('button', {
-					'class': 'btn cbi-button cbi-button-negative',
-					'click': function() {
-						if (!window.confirm(_('确认执行紧急清理？将停止服务并清理运行态文件/透明代理规则。')))
-							return;
-						callServiceAction('cleanup').then(function(res) {
-							ui.addNotification(null, E('p', {},
-								(res && res.ok) ? (res.message || _('已清理')) : (_('清理失败：') + ((res && res.message) || ''))),
-								(res && res.ok) ? 'info' : 'danger');
-							return loadLog();
-						}).catch(function(err) {
-							ui.addNotification(null, E('p', {}, _('清理失败：') + String(err && err.message || err)), 'danger');
-						});
-					}
-				}, _('紧急清理')),
 				linesSelect
-			])
-		]);
-
-		var logSection = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('日志输出')),
+			]),
 			preEl
 		]);
 
@@ -187,7 +102,6 @@ return view.extend({
 		}
 
 		return E('div', { 'class': 'manaray-log-wrap manaray-view' }, [
-			diagSection,
 			logSection
 		]);
 	}
