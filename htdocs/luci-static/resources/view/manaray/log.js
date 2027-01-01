@@ -3,52 +3,12 @@
 'require rpc';
 'require ui';
 
-var callStatus = rpc.declare({
-	object: 'luci.manaray',
-	method: 'status',
-	expect: {}
-});
-
 var callTailLog = rpc.declare({
 	object: 'luci.manaray',
 	method: 'tail_log',
 	params: [ 'file', 'lines' ],
 	expect: {}
 });
-
-var callTestProxy = rpc.declare({
-	object: 'luci.manaray',
-	method: 'test_proxy',
-	expect: {}
-});
-
-var callServiceAction = rpc.declare({
-	object: 'luci.manaray',
-	method: 'service_action',
-	params: [ 'action' ],
-	expect: {}
-});
-
-var callDepCheck = rpc.declare({
-	object: 'luci.manaray',
-	method: 'dep_check',
-	expect: {}
-});
-
-var callLogs = rpc.declare({
-	object: 'luci.manaray',
-	method: 'logs',
-	params: [ 'lines' ],
-	expect: {}
-});
-
-const LOG_TABS = [
-	{ key: 'manaray', label: 'ManaRay' },
-	{ key: 'xray', label: 'Xray' },
-	{ key: 'config', label: '配置摘要（已脱敏）' },
-	{ key: 'generr', label: '校验错误' },
-	{ key: 'testlog', label: '测试记录' }
-];
 
 function copyToClipboard(text) {
 	if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -77,140 +37,46 @@ function copyToClipboard(text) {
 
 return view.extend({
 	load: function() {
-		return Promise.all([
-			callStatus(),
-			callTailLog('manaray', 200)
-		]);
+		return callTailLog('manaray', '200');
 	},
 
-	render: function(data) {
-		var st = (data && data[0]) ? data[0] : {};
-		var initLog = (data && data[1]) ? (data[1].content || '') : '';
-		var currentKey = 'manaray';
-		var currentLines = 200;
+	render: function(res) {
+		var initLog = (res && res.content) ? res.content : '';
+		var currentLines = '200';
 
 		var preEl = E('pre', {
 			'class': 'cbi-section manaray-log-pre'
 		}, initLog || _('暂无日志输出'));
 
-		var tabButtons = {};
-
-		function redactConfig(text) {
-			if (text === '' || text === _('暂无日志输出'))
-				return text;
-			var obj;
-			try {
-				obj = JSON.parse(text);
-			} catch (e) {
-				return text;
-			}
-			try {
-				if (obj && Array.isArray(obj.outbounds)) {
-					obj.outbounds.forEach(function(o) {
-						if (!o || !o.settings)
-							return;
-						if (o.settings.id != null) o.settings.id = '*****REDACTED*****';
-						if (o.settings.password != null) o.settings.password = '*****REDACTED*****';
-						if (o.settings.uuid != null) o.settings.uuid = '*****REDACTED*****';
-					});
-					obj.outbounds.forEach(function(o) {
-						var rs = o && o.streamSettings && o.streamSettings.realitySettings;
-						if (rs && typeof rs === 'object') {
-							if (rs.shortId != null) rs.shortId = '*****REDACTED*****';
-							if (rs.spiderX != null) rs.spiderX = '*****REDACTED*****';
-						}
-					});
-				}
-			} catch (e2) { /* keep original parsed object */ }
-			return JSON.stringify(obj, null, 2);
-		}
-
-function loadLog(key) {
-			currentKey = key;
-			LOG_TABS.forEach(function(t) {
-				var b = tabButtons[t.key];
-				if (!b)
-					return;
-				if (t.key === key)
-					b.classList.add('cbi-button-apply');
-				else
-					b.classList.remove('cbi-button-apply');
-			});
-			return callTailLog(key, currentLines).then(function(res) {
-				var text = (res && res.content) ? res.content : _('暂无日志输出');
-				if (key === 'config') {
-					text = redactConfig(text);
-				}
+		function loadLog() {
+			return callTailLog('manaray', currentLines).then(function(r) {
+				var text = (r && r.content) ? r.content : _('暂无日志输出');
 				preEl.textContent = text;
+			}).catch(function(err) {
+				preEl.textContent = _('日志加载失败：') + String(err && err.message || err);
 			});
 		}
-
-		var tabBar = E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px' },
-			LOG_TABS.map(function(t) {
-				var btn = E('button', {
-					'class': 'btn cbi-button' + (t.key === currentKey ? ' cbi-button-apply' : ''),
-					'click': function() { loadLog(t.key); }
-				}, _(t.label));
-				tabButtons[t.key] = btn;
-				return btn;
-			})
-		);
 
 		var linesSelect = E('select', {
 			'class': 'cbi-input-select',
 			'style': 'width:auto',
 			'change': function() {
-				currentLines = Number(this.value || 200);
-				loadLog(currentKey);
+				currentLines = String(this.value || '200');
+				loadLog();
 			}
 		}, [
-			E('option', { 'value': '50' }, '50 ' + _('行')),
+			E('option', { 'value': '10' }, '10 ' + _('行')),
 			E('option', { 'value': '100' }, '100 ' + _('行')),
 			E('option', { 'value': '200', 'selected': 'selected' }, '200 ' + _('行')),
 			E('option', { 'value': '500' }, '500 ' + _('行'))
 		]);
 
-		var depBtn = E('button', {
-			'class': 'btn cbi-button',
-			'click': function() {
-				depBtn.disabled = true;
-				return callDepCheck().then(function(res) {
-					preEl.textContent = (res && res.output) ? res.output : _('无输出');
-					ui.addNotification(null, E('p', {},
-						(res && res.ok) ? _('依赖检查通过') : _('依赖检查发现问题，详见下方输出')),
-						(res && res.ok) ? 'info' : 'danger');
-				}).catch(function(err) {
-					ui.addNotification(null, E('p', {}, _('依赖检查失败：') + (err && err.message ? err.message : String(err))), 'danger');
-				}).finally(function() {
-					depBtn.disabled = false;
-				});
-			}
-		}, _('依赖检查'));
-
-		var diagSection = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('诊断摘要')),
-			E('table', { 'class': 'table' }, [
-				E('tr', { 'class': 'tr' }, [
-					E('td', { 'class': 'td', 'style': 'width:22%' }, _('服务状态')),
-					E('td', { 'class': 'td' }, st.running ? _('运行中') + ' (PID ' + st.pid + ')' : _('未运行'))
-				]),
-				E('tr', { 'class': 'tr' }, [
-					E('td', { 'class': 'td' }, _('Xray 版本')),
-					E('td', { 'class': 'td' }, st.xray_version || _('未知'))
-				]),
-				E('tr', { 'class': 'tr' }, [
-					E('td', { 'class': 'td' }, _('规则目录')),
-					E('td', { 'class': 'td' }, st.asset_dir || '/usr/share/xray')
-				]),
-				E('tr', { 'class': 'tr' }, [
-					E('td', { 'class': 'td' }, _('透明代理')),
-					E('td', { 'class': 'td' }, (st.tproxy_mode || 'stopped').toUpperCase())
-				])
-			]),
-			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px' }, [
+		var logSection = E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, _('日志输出')),
+			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px' }, [
 				E('button', {
 					'class': 'btn cbi-button',
-					'click': function() { loadLog(currentKey); }
+					'click': function() { loadLog(); }
 				}, _('刷新日志')),
 				E('button', {
 					'class': 'btn cbi-button',
@@ -220,35 +86,8 @@ function loadLog(key) {
 						});
 					}
 				}, _('复制日志')),
-				E('button', {
-					'class': 'btn cbi-button cbi-button-apply',
-					'click': function() {
-						callTestProxy().then(function(res) {
-							ui.addNotification(null, E('p', {},
-								(res && res.ok ? _('测试通过：') : _('测试失败：')) + ((res && res.message) || '')),
-								(res && res.ok) ? 'info' : 'danger');
-						});
-					}
-				}, _('测试连通性')),
-				E('button', {
-					'class': 'btn cbi-button cbi-button-action',
-					'click': function() {
-						callServiceAction('restart').then(function(res) {
-							ui.addNotification(null, E('p', {},
-								(res && res.ok) ? _('服务已重启') : _('重启失败：') + ((res && res.message) || '')),
-								(res && res.ok) ? 'info' : 'danger');
-							return loadLog(currentKey);
-						});
-					}
-				}, _('重启服务')),
-				depBtn,
 				linesSelect
-			])
-		]);
-
-		var logSection = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('日志输出')),
-			tabBar,
+			]),
 			preEl
 		]);
 
@@ -263,7 +102,6 @@ function loadLog(key) {
 		}
 
 		return E('div', { 'class': 'manaray-log-wrap manaray-view' }, [
-			diagSection,
 			logSection
 		]);
 	}

@@ -1,28 +1,86 @@
-.manaray-view .cbi-section {
-	margin-bottom: 1em;
+/* ManaRay 局部样式：仅保留组件排版与语义徽标，避免硬编码正文/背景色 */
+.manaray-view .cbi-section + .cbi-section {
+	margin-top: 12px;
 }
 
-.manaray-log-pre {
-	max-height: 520px;
-	overflow: auto;
+.manaray-view .label {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 3px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+.manaray-view .label.success {
+	background-color: #2b8a3e;
+	color: #ffffff;
+}
+
+.manaray-view .label.danger {
+	background-color: #c92a2a;
+	color: #ffffff;
+}
+
+.manaray-view .manaray-log-pre {
+	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 	white-space: pre-wrap;
 	word-break: break-word;
-	padding: 10px 12px;
+	max-height: 420px;
+	overflow: auto;
+	padding: 12px;
+}
+
+.manaray-nodes-wrap .cbi-section-table .btn + .btn,
+.manaray-subs-wrap .cbi-section-table .btn + .btn {
+	margin-left: 4px;
+}
+
+.manaray-view .cbi-section-table {
+	table-layout: fixed;
+	width: 100%;
+}
+
+.manaray-view .cbi-section-table td,
+.manaray-view .cbi-section-table th {
+	overflow-wrap: anywhere;
+	word-break: break-word;
+}
+
+/* 节点/订阅列表：操作按钮中文化与防溢出 */
+.manaray-nodes-wrap .cbi-section-table,
+.manaray-subs-wrap .cbi-section-table {
+	table-layout: auto;
+}
+
+.manaray-nodes-wrap td.cbi-section-actions,
+.manaray-subs-wrap td.cbi-section-actions {
+	white-space: nowrap;
+	min-width: 120px;
+}
+
+.manaray-nodes-wrap td.cbi-section-actions .cbi-button-edit,
+.manaray-subs-wrap td.cbi-section-actions .cbi-button-edit {
+	font-size: 0;
+	line-height: 1.4;
+}
+.manaray-nodes-wrap td.cbi-section-actions .cbi-button-edit::after,
+.manaray-subs-wrap td.cbi-section-actions .cbi-button-edit::after {
+	content: '编辑';
 	font-size: 12px;
-	line-height: 1.5;
 }
 
-.manaray-status-actions {
-	display: flex;
-	gap: 8px;
-	flex-wrap: wrap;
-	align-items: center;
+.manaray-nodes-wrap td.cbi-section-actions .cbi-button-remove,
+.manaray-subs-wrap td.cbi-section-actions .cbi-button-remove,
+.manaray-nodes-wrap td.cbi-section-actions .cbi-button-negative,
+.manaray-subs-wrap td.cbi-section-actions .cbi-button-negative {
+	font-size: 0;
+	line-height: 1.4;
 }
-
-.manaray-view td.cbi-section-actions {
-	white-space: normal;
-}
-
-.manaray-view td.cbi-section-actions .cbi-button {
-	margin: 2px 2px;
+.manaray-nodes-wrap td.cbi-section-actions .cbi-button-remove::after,
+.manaray-subs-wrap td.cbi-section-actions .cbi-button-remove::after,
+.manaray-nodes-wrap td.cbi-section-actions .cbi-button-negative::after,
+.manaray-subs-wrap td.cbi-section-actions .cbi-button-negative::after {
+	content: '删除';
+	font-size: 12px;
 }

@@ -1,24 +1,27 @@
 #!/usr/bin/env ucode
 'use strict';
 
-function str(v) { return (v == null) ? '' : '' + v; }
-
 import * as fs from 'fs';
 import * as uci from 'uci';
 
 const RUNTIME_DIR = '/var/etc/manaray';
 const CONFIG_PATH = `${RUNTIME_DIR}/config.json`;
-const TMP_CONFIG_PATH = `${RUNTIME_DIR}/config.json.tmp.json`;
+const TMP_CONFIG_PATH = `${RUNTIME_DIR}/config.tmp.json`;
 const GEN_ERR_PATH = `${RUNTIME_DIR}/gen.err`;
 
-function write_err(msg) {
-	fs.mkdir(RUNTIME_DIR, 0o700);
-	fs.writefile(GEN_ERR_PATH, `${msg}\n`);
-	warn(`manaray-gen: ${msg}\n`);
+function str(v) {
+	if (v == null)
+		return '';
+	return '' + v;
+}
+function shell_quote(s) {
+	return "'" + replace(str(s), /'/g, "'\\''") + "'";
 }
 
-function is_valid_abs_path(s) {
-	return (type(s) === 'string' && match(s, /^\/[A-Za-z0-9_\/.\-]+$/) != null);
+function write_err(msg) {
+	fs.mkdir(RUNTIME_DIR, 0o755);
+	fs.writefile(GEN_ERR_PATH, `${msg}\n`);
+	warn(`manaray-gen: ${msg}\n`);
 }
 
 function clear_err() {
@@ -35,54 +38,115 @@ function to_bool(val) {
 	return (val === '1' || val === 1 || val === true || val === 'true' || val === 'yes');
 }
 
-function clamp_str(v, maxlen) {
-	let s = trim(str(v ?? ''));
-	if (maxlen > 0 && length(s) > maxlen)
-		return substr(s, 0, maxlen);
-	return s;
-}
-
-function to_list(val, max_items, max_item_len) {
-	let limit_items = (max_items > 0) ? max_items : 256;
-	let limit_len = (max_item_len > 0) ? max_item_len : 1024;
-	let res = [];
-	let push_item = function(item) {
-		if (length(res) >= limit_items)
-			return;
-		let s = clamp_str(item, limit_len);
-		if (s !== '') push(res, s);
-	};
-
+function to_list(val) {
 	if (type(val) === 'array') {
-		for (let item in val)
-			push_item(item);
+		let res = [];
+		for (let item in val) {
+			let s = trim(str(item ?? ''));
+			if (s !== '') push(res, s);
+		}
 		return res;
 	}
 	if (type(val) === 'string') {
-		for (let item in split(val, /[\r\n,]+/))
-			push_item(item);
+		let res = [];
+		for (let item in split(val, /[\r\n,]+/)) {
+			let s = trim(item);
+			if (s !== '') push(res, s);
+		}
+		return res;
 	}
-	return res;
+	return [];
 }
 
 function is_valid_port(p) {
 	return (p >= 1 && p <= 65535);
 }
 
-function shell_quote(s) {
-	return "'" + replace(str(s), /'/g, "'\\''") + "'";
+function too_long(v, maxlen) {
+	return length(str(v ?? '')) > maxlen;
+}
+
+function validate_node_limits(node) {
+	let checks = [
+		['remark', 256],
+		['address', 253],
+		['uuid', 128],
+		['password', 1024],
+		['security_method', 64],
+		['encryption', 128],
+		['flow', 128],
+		['ss_method', 128],
+		['ws_path', 1024],
+		['ws_host', 253],
+		['grpc_service_name', 256],
+		['tls_sni', 253],
+		['tls_fp', 64],
+		['tls_alpn', 256],
+		['reality_pbk', 256],
+		['reality_sid', 256],
+		['reality_spx', 1024]
+	];
+	for (let c in checks) {
+		let k = c[0];
+		let maxlen = c[1];
+		if (too_long(node[k], maxlen))
+			return `节点字段过长: ${k}（最大 ${maxlen}）`;
+	}
+	return null;
+}
+
+function resolve_asset_dir(dir) {
+	let d = trim(str(dir ?? ''));
+	if (d === '')
+		d = '/usr/share/xray';
+	if ((fs.stat(`${d}/geoip.dat`) && fs.stat(`${d}/geosite.dat`)))
+		return d;
+	if ((fs.stat('/usr/share/v2ray/geoip.dat') && fs.stat('/usr/share/v2ray/geosite.dat')))
+		return '/usr/share/v2ray';
+	return d;
+}
+
+function is_private_host(addr) {
+	let a = lc(trim(str(addr ?? '')));
+	if (a === '')
+		return false;
+	if (index(a, ':') >= 0)
+		return (a === '::1' || match(a, /^(fc|fd|fe8|fe9|fea|feb)/) != null);
+	let m = match(a, /^([0-9]+)\.([0-9]+)\./);
+	if (m != null) {
+		let o1 = int(m[1]);
+		let o2 = int(m[2]);
+		return (o1 === 10 || o1 === 127 || o1 === 0 ||
+			(o1 === 172 && o2 >= 16 && o2 <= 31) ||
+			(o1 === 192 && o2 === 168) ||
+			(o1 === 100 && o2 >= 64 && o2 <= 127) ||
+			(o1 === 169 && o2 === 254) ||
+			o1 >= 224);
+	}
+	if (index(a, '.') < 0)
+		return true;
+	return (match(a, /\.(local|lan|home|internal|intranet)$/) != null);
+}
+
+function chmod600(path) {
+	try { fs.chmod(path, 0o600); } catch (e) { }
 }
 
 function build_stream_settings(node, outbound_mark) {
-	let net = lc(clamp_str(node.network, 32));
-	/* Canonical transport name since Xray 25.x is "raw"; "tcp" remains
-	 * accepted as an alias on 26.11.9, but emit the canonical name. */
-	if (net === '' || net === 'tcp' || net === 'raw')
-		net = 'raw';
+	let net = lc(node.network ?? 'tcp');
+	if (net === 'raw' || net === '')
+		net = 'tcp';
 
-	let sec = lc(clamp_str(node.security, 32));
+	let sec = lc(node.security ?? 'none');
 	if (sec === '')
 		sec = 'none';
+	if (sec !== 'none' && sec !== 'tls' && sec !== 'reality')
+		return { err: `不支持的安全方式: ${sec}（仅支持 none/tls/reality）` };
+
+	if (net !== 'tcp' && net !== 'ws' && net !== 'grpc' && net !== 'httpupgrade')
+		return { err: `不支持的传输类型: ${net}（仅支持 tcp/ws/grpc/httpupgrade）` };
+	if (sec === 'reality' && net !== 'tcp' && net !== 'grpc')
+		return { err: 'REALITY 仅支持 tcp/grpc 传输，当前传输组合无效' };
 
 	let stream = {
 		network: net,
@@ -93,22 +157,20 @@ function build_stream_settings(node, outbound_mark) {
 	};
 
 	if (net === 'ws') {
-		let ws_path = clamp_str(node.ws_path, 2048) || '/';
+		let ws_path = (node.ws_path != null && node.ws_path !== '') ? node.ws_path : '/';
 		let ws_obj = { path: ws_path };
-		let ws_host = clamp_str(node.ws_host, 253);
-		if (ws_host !== '')
-			ws_obj.headers = { Host: ws_host };
+		if (node.ws_host != null && node.ws_host !== '')
+			ws_obj.headers = { Host: node.ws_host };
 		stream.wsSettings = ws_obj;
 	} else if (net === 'httpupgrade') {
-		let hu_path = clamp_str(node.ws_path, 2048) || '/';
+		let hu_path = (node.ws_path != null && node.ws_path !== '') ? node.ws_path : '/';
 		let hu_obj = { path: hu_path };
-		let hu_host = clamp_str(node.ws_host, 253);
-		if (hu_host !== '')
-			hu_obj.host = hu_host;
+		if (node.ws_host != null && node.ws_host !== '')
+			hu_obj.host = node.ws_host;
 		stream.httpupgradeSettings = hu_obj;
 	} else if (net === 'grpc') {
 		stream.grpcSettings = {
-			serviceName: clamp_str(node.grpc_service_name, 256)
+			serviceName: node.grpc_service_name ?? ''
 		};
 	}
 
@@ -116,9 +178,9 @@ function build_stream_settings(node, outbound_mark) {
 		let tls_obj = {
 			allowInsecure: to_bool(node.tls_insecure)
 		};
-		let sni = clamp_str(node.tls_sni, 253);
+		let sni = trim(str(node.tls_sni ?? ''));
 		if (sni === '') {
-			let addr = clamp_str(node.address, 253);
+			let addr = trim(str(node.address ?? ''));
 			let is_ipv4 = match(addr, /^[0-9]+(\.[0-9]+){3}$/) != null;
 			let is_ipv6 = index(addr, ':') >= 0;
 			if (addr !== '' && !is_ipv4 && !is_ipv6)
@@ -126,32 +188,29 @@ function build_stream_settings(node, outbound_mark) {
 		}
 		if (sni !== '')
 			tls_obj.serverName = sni;
-		let fp = clamp_str(node.tls_fp, 64);
-		if (fp !== '')
-			tls_obj.fingerprint = fp;
-		let alpn = to_list(node.tls_alpn, 16, 64);
+		if (node.tls_fp != null && node.tls_fp !== '')
+			tls_obj.fingerprint = node.tls_fp;
+		let alpn = to_list(node.tls_alpn);
 		if (length(alpn) > 0)
 			tls_obj.alpn = alpn;
 		stream.tlsSettings = tls_obj;
 	} else if (sec === 'reality') {
-		let pbk = clamp_str(node.reality_pbk, 128);
+		let pbk = trim(str(node.reality_pbk ?? ''));
 		if (pbk === '')
 			return { err: 'REALITY 节点缺少必填字段 publicKey (reality_pbk)' };
 
 		let reality_obj = {
 			show: false,
 			publicKey: pbk,
-			fingerprint: clamp_str(node.tls_fp, 64) || 'chrome'
+			fingerprint: (node.tls_fp != null && node.tls_fp !== '') ? node.tls_fp : 'chrome'
 		};
-		let sni = clamp_str(node.tls_sni, 253);
+		let sni = node.tls_sni ?? '';
 		if (sni !== '')
 			reality_obj.serverName = sni;
-		let sid = clamp_str(node.reality_sid, 128);
-		if (sid !== '')
-			reality_obj.shortId = sid;
-		let spx = clamp_str(node.reality_spx, 256);
-		if (spx !== '')
-			reality_obj.spiderX = spx;
+		if (node.reality_sid != null && node.reality_sid !== '')
+			reality_obj.shortId = node.reality_sid;
+		if (node.reality_spx != null && node.reality_spx !== '')
+			reality_obj.spiderX = node.reality_spx;
 		stream.realitySettings = reality_obj;
 	}
 
@@ -159,16 +218,28 @@ function build_stream_settings(node, outbound_mark) {
 }
 
 function build_proxy_outbound(node, outbound_mark) {
-	let proto = lc(clamp_str(node.protocol, 32));
-	let addr = clamp_str(node.address, 253);
+	let proto = lc(node.protocol ?? '');
+	let addr = trim(str(node.address ?? ''));
 	let port = to_int(node.port, 0);
+	let limit_err = validate_node_limits(node);
+	if (limit_err)
+		return { err: limit_err };
 
 	if (addr === '')
 		return { err: '当前节点缺少服务器地址 (address)' };
-	if (length(addr) > 253 || match(addr, /^[A-Za-z0-9._:-]+$/) == null)
-		return { err: '当前节点服务器地址格式无效' };
 	if (!is_valid_port(port))
 		return { err: '当前节点端口无效 (需为 1-65535)' };
+
+	{
+		let sec0 = lc(node.security ?? 'none');
+		if ((proto === 'vless' || proto === 'trojan') && (sec0 === '' || sec0 === 'none') && !is_private_host(addr)) {
+			if (proto === 'trojan')
+				return { err: 'Trojan 无 TLS/REALITY 且地址为公网，Xray 将拒绝明文出站，请启用 TLS/REALITY' };
+			let enc0 = lc(trim(str(node.encryption ?? 'none')));
+			if (enc0 === '' || enc0 === 'none')
+				return { err: 'VLESS 无 TLS/REALITY 且未启用 VLESS Encryption、地址为公网，Xray 将拒绝明文出站，请启用 TLS/REALITY' };
+		}
+	}
 
 	let stream_res = build_stream_settings(node, outbound_mark);
 	if (stream_res.err)
@@ -181,61 +252,75 @@ function build_proxy_outbound(node, outbound_mark) {
 	};
 
 	if (proto === 'vmess') {
-		let uuid = clamp_str(node.uuid, 128);
+		let uuid = trim(str(node.uuid ?? ''));
 		if (uuid === '')
 			return { err: 'VMess 节点缺少必填字段 UUID' };
 
-		/* Flat settings format: accepted by Xray 26.11.9 (verified) and
-		 * required by >= 26.12.22, where nested vnext was removed. */
 		outbound.settings = {
-			address: addr,
-			port: port,
-			id: uuid,
-			alterId: to_int(node.alter_id, 0),
-			security: clamp_str(node.security_method, 32) || 'auto'
+			vnext: [
+				{
+					address: addr,
+					port: port,
+					users: [
+						{
+							id: uuid,
+							alterId: to_int(node.alter_id, 0),
+							security: (node.security_method != null && node.security_method !== '') ? node.security_method : 'auto'
+						}
+					]
+				}
+			]
 		};
 	} else if (proto === 'vless') {
-		let uuid = clamp_str(node.uuid, 128);
+		let uuid = trim(str(node.uuid ?? ''));
 		if (uuid === '')
 			return { err: 'VLESS 节点缺少必填字段 UUID' };
 
 		let user = {
 			id: uuid,
-			encryption: clamp_str(node.encryption, 64) || 'none'
+			encryption: (node.encryption != null && node.encryption !== '') ? node.encryption : 'none'
 		};
-		let flow = clamp_str(node.flow, 64);
-		if (flow !== '')
-			user.flow = flow;
+		if (node.flow != null && node.flow !== '')
+			user.flow = node.flow;
 
 		outbound.settings = {
-			address: addr,
-			port: port,
-			id: user.id,
-			encryption: user.encryption
+			vnext: [
+				{
+					address: addr,
+					port: port,
+					users: [ user ]
+				}
+			]
 		};
-		if (user.flow != null && user.flow !== '')
-			outbound.settings.flow = user.flow;
 	} else if (proto === 'trojan') {
-		let pwd = clamp_str(node.password, 256);
+		let pwd = str(node.password ?? '');
 		if (pwd === '')
 			return { err: 'Trojan 节点缺少必填字段 password' };
 
 		outbound.settings = {
-			address: addr,
-			port: port,
-			password: pwd
+			servers: [
+				{
+					address: addr,
+					port: port,
+					password: pwd
+				}
+			]
 		};
 	} else if (proto === 'shadowsocks') {
-		let pwd = clamp_str(node.password, 256);
-		let method = clamp_str(node.ss_method, 64);
+		let pwd = str(node.password ?? '');
+		let method = trim(str(node.ss_method ?? ''));
 		if (pwd === '' || method === '')
 			return { err: 'Shadowsocks 节点缺少必填字段 method 或 password' };
 
 		outbound.settings = {
-			address: addr,
-			port: port,
-			method: method,
-			password: pwd
+			servers: [
+				{
+					address: addr,
+					port: port,
+					method: method,
+					password: pwd
+				}
+			]
 		};
 	} else {
 		return { err: `不支持的节点协议: ${proto}` };
@@ -251,6 +336,7 @@ function build_routing(rules_cfg) {
 	let proxy_domain = to_list(rules_cfg.proxy_domain);
 	let proxy_ip = to_list(rules_cfg.proxy_ip);
 	let block_domain = to_list(rules_cfg.block_domain);
+	let block_ip = to_list(rules_cfg.block_ip);
 
 	let r = [
 		{ type: 'field', ip: [ 'geoip:private' ], outboundTag: 'direct' },
@@ -259,6 +345,8 @@ function build_routing(rules_cfg) {
 
 	if (length(block_domain) > 0)
 		push(r, { type: 'field', domain: block_domain, outboundTag: 'block' });
+	if (length(block_ip) > 0)
+		push(r, { type: 'field', ip: block_ip, outboundTag: 'block' });
 	if (length(direct_domain) > 0)
 		push(r, { type: 'field', domain: direct_domain, outboundTag: 'direct' });
 	if (length(direct_ip) > 0)
@@ -269,6 +357,8 @@ function build_routing(rules_cfg) {
 		push(r, { type: 'field', ip: proxy_ip, outboundTag: 'proxy' });
 
 	if (mode === 'gfw') {
+		// GFW 模式：geosite:gfw（当前唯一 Geo 源 v2raya-dist-rules-dat 内置该分类）及
+		// 用户代理列表走代理，其余默认直连。
 		push(r, { type: 'field', domain: [ 'geosite:gfw' ], outboundTag: 'proxy' });
 		push(r, { type: 'field', network: 'tcp,udp', outboundTag: 'direct' });
 	} else if (mode === 'bypass_cn') {
@@ -292,24 +382,6 @@ function build_dns(global_cfg, rules_cfg) {
 
 	if (mode === 'global') {
 		return { servers: [ dns_foreign ] };
-	}
-
-	if (mode === 'gfw') {
-		return {
-			servers: [
-				{
-					address: dns_domestic,
-					port: 53,
-					domains: [ 'geosite:cn', 'geosite:private' ]
-				},
-				{
-					address: dns_foreign,
-					port: 53,
-					domains: [ 'geosite:gfw' ]
-				},
-				dns_foreign
-			]
-		};
 	}
 
 	return {
@@ -342,15 +414,7 @@ function main() {
 	}
 
 	let xray_bin = trim(str(g.xray_bin ?? '/usr/bin/xray'));
-	let asset_dir = trim(str(g.asset_dir ?? '/usr/share/xray'));
-	if (!is_valid_abs_path(xray_bin)) {
-		write_err('xray_bin 路径配置无效（仅允许绝对路径）');
-		return 1;
-	}
-	if (!is_valid_abs_path(asset_dir)) {
-		write_err('asset_dir 路径配置无效（仅允许绝对路径）');
-		return 1;
-	}
+	let asset_dir = resolve_asset_dir(g.asset_dir ?? '/usr/share/xray');
 	let socks_port = to_int(g.socks_port, 10808);
 	let tproxy_port = to_int(g.tproxy_port, 10809);
 	let outbound_mark = to_int(g.outbound_mark, 255);
@@ -358,14 +422,22 @@ function main() {
 	let loglevel = lc(g.loglevel ?? 'error');
 	if (loglevel !== 'debug' && loglevel !== 'info' && loglevel !== 'warning' && loglevel !== 'error' && loglevel !== 'none')
 		loglevel = 'error';
+	if (proxy_mode !== 'none' && proxy_mode !== 'tproxy' && proxy_mode !== 'redirect')
+		proxy_mode = 'tproxy';
 
-	if (!is_valid_port(socks_port) || !is_valid_port(tproxy_port)) {
-		write_err('SOCKS5 或透明代理端口配置无效');
+	if (!is_valid_port(socks_port)) {
+		write_err('SOCKS5 端口配置无效');
 		return 1;
 	}
-	if (socks_port === tproxy_port) {
-		write_err('SOCKS5 端口与透明代理端口不能相同');
-		return 1;
+	if (proxy_mode !== 'none') {
+		if (!is_valid_port(tproxy_port)) {
+			write_err('透明代理端口配置无效');
+			return 1;
+		}
+		if (socks_port == tproxy_port) {
+			write_err('SOCKS5 端口与透明代理端口不能相同');
+			return 1;
+		}
 	}
 
 	let proxy_res = build_proxy_outbound(node, outbound_mark);
@@ -389,10 +461,11 @@ function main() {
 	];
 
 	if (proxy_mode === 'tproxy' || proxy_mode === 'redirect') {
+		let ipv6_proxy = str(g.ipv6_proxy ?? '0') == '1';
 		push(inbounds, {
 			tag: 'transparent-in',
-			listen: '127.0.0.1',
 			port: tproxy_port,
+			listen: (proxy_mode === 'tproxy' && ipv6_proxy) ? '::' : '0.0.0.0',
 			protocol: 'dokodemo-door',
 			settings: {
 				network: (proxy_mode === 'tproxy') ? 'tcp,udp' : 'tcp',
@@ -408,32 +481,16 @@ function main() {
 				}
 			}
 		});
-
-		if (proxy_mode === 'tproxy' && to_bool(g.ipv6_proxy)) {
-			push(inbounds, {
-				tag: 'transparent-in6',
-				listen: '::1',
-				port: tproxy_port,
-				protocol: 'dokodemo-door',
-				settings: {
-					network: 'tcp,udp',
-					followRedirect: true
-				},
-				sniffing: {
-					enabled: true,
-					destOverride: [ 'http', 'tls' ]
-				},
-				streamSettings: {
-					sockopt: {
-						tproxy: 'tproxy'
-					}
-				}
-			});
-		}
 	}
 
+	let logobj = { loglevel: loglevel };
+	// access 日志默认关闭：逐连接记录会大量写入 syslog（OpenWrt logd 环形缓冲很快被冲爆），
+	// 且对路由器性能有影响；需要排障时可将日志级别调为 debug/info。
+	if (loglevel !== 'debug' && loglevel !== 'info')
+		logobj.access = 'none';
+
 	let config = {
-		log: { loglevel: loglevel },
+		log: logobj,
 		dns: build_dns(g, rules_cfg),
 		inbounds: inbounds,
 		outbounds: [
@@ -451,11 +508,12 @@ function main() {
 		routing: build_routing(rules_cfg)
 	};
 
-	fs.mkdir(RUNTIME_DIR, 0o700);
+	fs.mkdir(RUNTIME_DIR, 0o755);
 	if (!fs.writefile(TMP_CONFIG_PATH, sprintf('%.2J\n', config))) {
 		write_err(`无法写入临时配置文件: ${TMP_CONFIG_PATH}`);
 		return 1;
 	}
+	chmod600(TMP_CONFIG_PATH);
 
 	let test_cmd = sprintf(
 		'XRAY_LOCATION_ASSET=%s %s run -test -c %s >%s 2>&1',
@@ -480,10 +538,10 @@ function main() {
 		return 1;
 	}
 
-	try { fs.chmod(CONFIG_PATH, 0o600); } catch (e) {}
 	clear_err();
 	return 0;
 }
 
 exit(main());
+
 

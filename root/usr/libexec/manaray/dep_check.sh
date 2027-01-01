@@ -40,8 +40,7 @@ for bin in ucode ip curl; do
 done
 
 if [ -x "$XRAY_BIN" ]; then
-	VER="$("$XRAY_BIN" version 2>/dev/null | head -n 1)"
-	say_ok "Xray 可执行: $XRAY_BIN (${VER:-未知版本})"
+say_ok "Xray 可执行: $XRAY_BIN"
 else
 	say_err "未找到可执行 Xray 二进制: $XRAY_BIN（请通过 apk 安装官方 xray-core）"
 fi
@@ -56,17 +55,19 @@ fi
 
 if [ "$PROXY_MODE" = "tproxy" ]; then
 	for mod in nft_tproxy nft_socket; do
+		case "$mod" in
+			nft_tproxy) pkg="kmod-nft-tproxy" ;;
+			nft_socket) pkg="kmod-nft-socket" ;;
+			*) pkg="kmod-nft-tproxy" ;;
+		esac
 		if [ -d "/sys/module/${mod}" ] || grep -q "^${mod} " /proc/modules 2>/dev/null; then
 			say_ok "内核模块已加载: $mod"
 		else
-			case "$mod" in
-				nft_tproxy) say_warn "内核模块未加载: $mod（TPROXY 可能需要 kmod-nft-tproxy）" ;;
-				nft_socket) say_warn "内核模块未加载: $mod（TPROXY 可能需要 kmod-nft-socket）" ;;
-				*) say_warn "内核模块未加载: $mod" ;;
-			esac
+			say_warn "内核模块未加载: $mod（TPROXY 可能需要 $pkg）"
 		fi
 	done
 fi
+
 
 printf '汇总: 必要缺失=%d, 告警/可选缺失=%d\n' "$MISSING_REQUIRED" "$MISSING_OPTIONAL"
 [ "$MISSING_REQUIRED" -eq 0 ]

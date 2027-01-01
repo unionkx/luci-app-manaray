@@ -4,19 +4,6 @@
 'require rpc';
 'require ui';
 'require uci';
-'require poll';
-
-var callStatus = rpc.declare({
-	object: 'luci.manaray',
-	method: 'status',
-	expect: {}
-});
-
-var callTestProxy = rpc.declare({
-	object: 'luci.manaray',
-	method: 'test_proxy',
-	expect: {}
-});
 
 var callServiceAction = rpc.declare({
 	object: 'luci.manaray',
@@ -25,226 +12,77 @@ var callServiceAction = rpc.declare({
 	expect: {}
 });
 
-var pollBusy = false;
-
-function formatBytes(bytes) {
-	var n = Number(bytes || 0);
-	if (!n || n <= 0)
-		return '0 B';
-	var units = [ 'B', 'KB', 'MB', 'GB' ];
-	var i = 0;
-	while (n >= 1024 && i < units.length - 1) {
-		n /= 1024;
-		i++;
-	}
-	return (i === 0 ? String(Math.round(n)) : n.toFixed(1)) + ' ' + units[i];
-}
-
-function makeBadge(text, cls) {
-	return E('span', { 'class': 'label ' + cls }, text);
-}
-
 return view.extend({
 	load: function() {
-		return Promise.all([
-			uci.load('manaray'),
-			callStatus()
-		]);
+		return uci.load('manaray');
 	},
 
-	renderStatusCard: function(st) {
-		var running = !!(st && st.running);
-		var pid = (st && st.pid) ? st.pid : 0;
-		var ver = (st && st.xray_version) ? st.xray_version : _('未知');
-		var nodeText = (st && st.current_node_label) ? st.current_node_label : E('em', {}, _('未选择'));
-
-		var geoipOk = !!(st && st.geoip && st.geoip.exists);
-		var geositeOk = !!(st && st.geosite && st.geosite.exists);
-
-		var tpActive = !!(st && st.tproxy_active);
-		var tpMode = (st && st.tproxy_mode) ? String(st.tproxy_mode).toUpperCase() : 'STOPPED';
-
-		var self = this;
-
-		var testBtn = E('button', {
-			'class': 'btn cbi-button cbi-button-apply',
-			'click': ui.createHandlerFn(this, function() {
-				testBtn.disabled = true;
-				return callTestProxy().then(function(res) {
-					if (res && res.ok) {
-						ui.addNotification(null, E('p', {}, _('SOCKS5 连通性测试通过：') + (res.message || 'OK')), 'info');
-					} else {
-						ui.addNotification(null, E('p', {}, _('SOCKS5 连通性测试失败：') + ((res && res.message) || _('未知错误'))), 'danger');
-					}
-				}).finally(function() {
-					testBtn.disabled = false;
-				});
-			})
-		}, _('测试连通性'));
-
-		var restartBtn = E('button', {
-			'class': 'btn cbi-button cbi-button-action',
-			'click': ui.createHandlerFn(this, function() {
-				restartBtn.disabled = true;
-				return callServiceAction('restart').then(function(res) {
-					if (res && res.ok) {
-						ui.addNotification(null, E('p', {}, _('ManaRay 服务已重启')), 'info');
-					} else {
-						ui.addNotification(null, E('p', {}, _('服务重启失败：') + ((res && res.message) || '')), 'danger');
-					}
-					return self.refreshStatus();
-				}).finally(function() {
-					restartBtn.disabled = false;
-				});
-			})
-		}, _('重启服务'));
-
-		var isRunning = !!((st && st.enabled) || running);
-		var toggleBtn = E('button', {
-			'class': 'btn cbi-button ' + (isRunning ? 'cbi-button-negative' : 'cbi-button-positive'),
-			'click': ui.createHandlerFn(this, function() {
-				var enabled = !!(st && st.enabled);
-				var action = (enabled || running) ? 'stop' : 'start';
-				toggleBtn.disabled = true;
-				/* service_action is the single writer of global.enabled;
-				 * avoid an extra uci save/apply here, which would commit
-				 * unrelated pending form edits and double-restart. */
-				return callServiceAction(action).then(function(res) {
-					if (res && res.ok) {
-						ui.addNotification(null, E('p', {}, (action === 'start') ? _('已启动服务') : _('已停止服务')), 'info');
-					} else {
-						ui.addNotification(null, E('p', {}, _('操作失败：') + ((res && res.message) || '')), 'danger');
-					}
-					return self.refreshStatus();
-				}).catch(function(err) {
-					ui.addNotification(null, E('p', {}, _('操作失败：') + ((err && err.message) || String(err))), 'danger');
-				}).finally(function() {
-					toggleBtn.disabled = false;
-				});
-			})
-		}, ((st && st.enabled) || running) ? _('停止服务') : _('启动服务'));
-
-		var rows = [
-			E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td', 'style': 'width:22%' }, _('Xray Core')),
-				E('td', { 'class': 'td' }, [
-					running
-						? makeBadge(_('运行中') + ' (PID ' + pid + ')', 'success')
-						: makeBadge(_('未运行'), 'danger'),
-					E('span', { 'style': 'margin-left:8px;opacity:.85' }, ver)
-				])
-			]),
-			E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td' }, _('当前节点')),
-				E('td', { 'class': 'td', 'id': 'manaray-cur-node' }, nodeText)
-			]),
-			E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td' }, _('透明代理')),
-				E('td', { 'class': 'td' }, [
-					tpActive ? makeBadge(tpMode + ' ' + _('已启用'), 'success') : makeBadge(_('未启用'), 'danger'),
-					E('span', { 'style': 'margin-left:8px;opacity:.85' },
-						_('端口') + ' ' + (st.tproxy_port || 10809) + ' · SOCKS5 ' + (st.socks_port || 10808))
-				])
-			]),
-			E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td' }, _('Geo 数据状态')),
-				E('td', { 'class': 'td' }, [
-					geoipOk
-						? makeBadge('geoip.dat OK (' + formatBytes(st.geoip.size) + ')', 'success')
-						: makeBadge('geoip.dat ' + _('缺失'), 'danger'),
-					' ',
-					geositeOk
-						? makeBadge('geosite.dat OK (' + formatBytes(st.geosite.size) + ')', 'success')
-						: makeBadge('geosite.dat ' + _('缺失'), 'danger'),
-					E('span', { 'style': 'margin-left:8px;opacity:.85' },
-						_('节点数') + ': ' + (st.node_count || 0) + ' · ' + (st.asset_dir || '/usr/share/xray'))
-				])
-			])
-		];
-
-		if (st && st.has_gen_error) {
-			rows.push(E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td' }, _('最近校验错误')),
-				E('td', { 'class': 'td' }, [
-					makeBadge(_('配置校验失败'), 'danger'),
-					E('div', { 'style': 'margin-top:4px;font-family:monospace;white-space:pre-wrap' }, st.gen_error)
-				])
-			]));
-		}
-
-		return E('div', { 'class': 'cbi-section', 'id': 'manaray-status-section' }, [
-
-			E('h3', {}, _('服务状态')),
-			E('table', { 'class': 'table' }, rows),
-			E('div', { 'class': 'cbi-page-actions manaray-status-actions', 'style': 'border-top:0;padding-top:0' }, [
-				testBtn,
-				restartBtn,
-				toggleBtn
-			])
-		]);
-	},
-
-	refreshStatus: function() {
-		var self = this;
-		if (pollBusy)
-			return Promise.resolve();
-		pollBusy = true;
-		return callStatus().then(function(st) {
-			var container = document.getElementById('manaray-status-section');
-			if (!container || !container.parentNode)
-				return;
-			var fresh = self.renderStatusCard(st || {});
-			container.parentNode.replaceChild(fresh, container);
-		}).catch(function() {
-			/* keep last rendered status on transient RPC errors */
+	handleAction: function(action, ev) {
+		var btn = ev ? ev.target : null;
+		if (btn)
+			btn.disabled = true;
+		return callServiceAction(action).then(function(res) {
+			var ok = !!(res && res.ok);
+			var msg = (res && (res.message || res.detail)) ? (res.message || res.detail) : '';
+			if (!msg)
+				msg = ok ? _('操作成功') : _('操作失败');
+			ui.addNotification(null, E('p', {}, msg), ok ? 'info' : 'danger');
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', {}, _('操作失败：') + (err && err.message ? err.message : err)), 'danger');
 		}).finally(function() {
-			pollBusy = false;
+			if (btn)
+				btn.disabled = false;
 		});
 	},
 
-	render: function(data) {
-		var st = (data && data[1]) ? data[1] : {};
+	render: function() {
 		var self = this;
-
-		var m = new form.Map('manaray', _('ManaRay'),
+		var m = new form.Map('manaray', _('ManaRay 概览'),
 			_('用于 OpenWrt 25.12 的轻量 Xray 管理插件，基于 fw4/nftables 透明代理与分流规则。'));
 
-		var s = m.section(form.NamedSection, 'global', 'global', _('基本设置'));
+		var s = m.section(form.NamedSection, 'global', 'global', _('服务控制'));
 		s.anonymous = true;
 		s.addremove = false;
 
 		var o;
 
-		o = s.option(form.Flag, 'enabled', _('启用服务'));
-		o.rmempty = false;
-		o.default = '0';
-
-		o = s.option(form.ListValue, 'current_node', _('当前节点'));
-		o.value('', _('-- 未选择 --'));
-		uci.sections('manaray', 'node', function(sec) {
-			var proto = String(sec.protocol || '').toUpperCase();
-			var remark = sec.remark || sec.name || sec['.name'];
-			o.value(sec['.name'], '[' + proto + '] ' + remark);
-		});
-		o.write = function(section_id, value) {
-			uci.set('manaray', section_id, 'current_node', value || '');
+		o = s.option(form.DummyValue, '_actions', _('服务操作'));
+		o.rawhtml = true;
+		o.cfgvalue = function() { return ''; };
+		o.render = function(option_index, section_id, in_table) {
+			var btns = E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;' }, [
+				E('button', {
+					'class': 'btn cbi-button cbi-button-positive',
+					'click': function(ev) { return self.handleAction('start', ev); }
+				}, _('启动服务')),
+				E('button', {
+					'class': 'btn cbi-button cbi-button-negative',
+					'click': function(ev) { return self.handleAction('stop', ev); }
+				}, _('停止服务')),
+				E('button', {
+					'class': 'btn cbi-button cbi-button-action',
+					'click': function(ev) { return self.handleAction('restart', ev); }
+				}, _('重启服务'))
+			]);
+			return E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('服务操作')),
+				E('div', { 'class': 'cbi-value-field' }, btns)
+			]);
 		};
 
-		o = s.option(form.ListValue, 'proxy_mode', _('代理接管方式'),
-			_('开启服务后随服务一并生效；tproxy 支持 TCP/UDP（可选 IPv6），redirect 仅支持 TCP，none 仅提供本地 SOCKS5。'));
-		o.value('none', _('无（仅本地 SOCKS5）'));
-		o.value('tproxy', _('TPROXY（TCP/UDP 透明代理）'));
-		o.value('redirect', _('REDIRECT（TCP 重定向）'));
+		o = s.option(form.Flag, 'enabled', _('启用服务'));
+		o.rmempty = false;
+
+		o = s.option(form.ListValue, 'proxy_mode', _('代理模式'));
+		o.value('none', _('关闭透明代理（仅 SOCKS5）'));
+		o.value('tproxy', _('TPROXY（推荐）'));
+		o.value('redirect', _('REDIRECT（仅 TCP）'));
 		o.default = 'tproxy';
 		o.rmempty = false;
 
 		o = s.option(form.Flag, 'ipv6_proxy', _('启用 IPv6 透明代理'));
-		o.default = '0';
-		o.rmempty = false;
 		o.depends('proxy_mode', 'tproxy');
-
-		o = s.option(form.Value, 'lan_ifname', _('LAN 接口名称'));
-		o.default = 'br-lan';
+		o.default = '0';
 		o.rmempty = false;
 
 		o = s.option(form.Value, 'socks_port', _('本地 SOCKS5 端口'));
@@ -256,22 +94,22 @@ return view.extend({
 		o.datatype = 'port';
 		o.default = '10809';
 		o.rmempty = false;
+		o.validate = function(section_id, value) {
+			var socksPort = this.section.formvalue(section_id, 'socks_port');
+			if (value && socksPort && String(value) === String(socksPort))
+				return _('透明代理监听端口不能与 SOCKS5 端口相同');
+			return true;
+		};
 
-		o = s.option(form.Value, 'dns_domestic', _('国内 DNS'));
-		o.default = '223.5.5.5';
+		o = s.option(form.Value, 'lan_ifname', _('LAN 接口'));
+		o.default = 'br-lan';
 		o.rmempty = false;
+		o.depends('proxy_mode', 'tproxy');
+		o.depends('proxy_mode', 'redirect');
 
-		o = s.option(form.Value, 'dns_foreign', _('国外 DNS'));
-		o.default = '1.1.1.1';
-		o.rmempty = false;
-
-		o = s.option(form.Value, 'xray_bin', _('Xray 二进制路径'));
-		o.default = '/usr/bin/xray';
-		o.rmempty = false;
-
-		o = s.option(form.Value, 'asset_dir', _('Geo 数据目录'));
-		o.default = '/usr/share/xray';
-		o.rmempty = false;
+		s = m.section(form.NamedSection, 'global', 'global', _('高级设置'));
+		s.anonymous = true;
+		s.addremove = false;
 
 		o = s.option(form.ListValue, 'loglevel', _('日志级别'));
 		o.value('debug', 'debug');
@@ -282,29 +120,32 @@ return view.extend({
 		o.default = 'error';
 		o.rmempty = false;
 
-		var r = m.section(form.NamedSection, 'rules', 'rules', _('分流模式'));
-		r.anonymous = true;
-		r.addremove = false;
-
-		o = r.option(form.ListValue, 'mode', _('路由分流模式'));
-		o.value('bypass_cn', _('绕过大陆白名单（推荐）'));
-		o.value('gfw', _('GFWList 模式'));
-		o.value('global', _('全局代理模式'));
-		o.default = 'bypass_cn';
+		o = s.option(form.Value, 'xray_bin', _('Xray 可执行文件路径'));
+		o.default = '/usr/bin/xray';
 		o.rmempty = false;
 
-		poll.add(function() {
-			return self.refreshStatus();
-		}, 5);
+		o = s.option(form.Value, 'asset_dir', _('Geo 资源目录'));
+		o.default = '/usr/share/xray';
+		o.rmempty = false;
 
-		return m.render().then(function(mapEl) {
-			var card = self.renderStatusCard(st);
-			return E('div', { 'class': 'manaray-view' }, [
-				card,
-				mapEl
-			]);
-		});
+		o = s.option(form.Value, 'dns_foreign', _('国外 DNS'));
+		o.default = '1.1.1.1';
+		o.rmempty = false;
+
+		o = s.option(form.Value, 'dns_domestic', _('国内 DNS'));
+		o.default = '223.5.5.5';
+		o.rmempty = false;
+
+		var cssLink = document.querySelector('link[data-manaray-css="1"]');
+		if (!cssLink) {
+			cssLink = E('link', {
+				'rel': 'stylesheet',
+				'href': L.resource('manaray/common.css'),
+				'data-manaray-css': '1'
+			});
+			document.head.appendChild(cssLink);
+		}
+
+		return m.render();
 	}
 });
-
-

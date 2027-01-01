@@ -21,7 +21,7 @@ return view.extend({
 		var self = this;
 
 		var m = new form.Map('manaray', _('节点管理'),
-			_('维护手动添加的 Xray 出站节点（使用扁平 settings 格式，兼容 Xray v26.11.9及更新版本）。'));
+			_('维护手动添加或订阅导入的 Xray 出站节点（兼容 Xray v26.11.9 vnext/servers 配置）。'));
 
 		var s = m.section(form.GridSection, 'node', _('节点列表'));
 		s.anonymous = true;
@@ -34,16 +34,25 @@ return view.extend({
 
 		var o;
 
-		o = s.option(form.Value, 'remark', _('备注'));
-		o.placeholder = _('例如：香港节点');
-		o.rmempty = false;
-		o.validate = function(section_id, value) {
-			if (value && String(value).length > 128)
-				return _('备注过长（最多 128 字符）');
-			return true;
+		o = s.option(form.DummyValue, '_current', _('状态'));
+		o.modalonly = true;
+		o.cfgvalue = function(section_id) {
+			var cur = uci.get('manaray', 'global', 'current_node') || '';
+			if (cur === section_id)
+				return E('span', { 'class': 'label success' }, _('当前'));
+			return E('span', { 'class': 'label' }, '-');
 		};
 
-		o = s.option(form.ListValue, 'protocol', _('协议'));
+		s.tab('basic', _('基本信息'));
+		s.tab('protocol', _('协议参数'));
+		s.tab('transport', _('传输层'));
+		s.tab('security', _('TLS/REALITY 安全层'));
+
+		o = s.taboption('basic', form.Value, 'remark', _('备注'));
+		o.placeholder = _('例如：香港节点');
+		o.rmempty = false;
+
+		o = s.taboption('basic', form.ListValue, 'protocol', _('协议'));
 		o.value('vmess', 'VMess');
 		o.value('vless', 'VLESS');
 		o.value('trojan', 'Trojan');
@@ -51,22 +60,16 @@ return view.extend({
 		o.default = 'vless';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'address', _('服务器地址'));
+		o = s.taboption('basic', form.Value, 'address', _('服务器地址'));
 		o.placeholder = 'example.com';
 		o.rmempty = false;
-		o.validate = function(section_id, value) {
-			var v = String(value || '').trim();
-			if (v.length > 253) return _('服务器地址过长');
-			if (v && !/^[A-Za-z0-9._:-]+$/.test(v)) return _('服务器地址包含非法字符');
-			return true;
-		};
 
-		o = s.option(form.Value, 'port', _('端口'));
+		o = s.taboption('basic', form.Value, 'port', _('端口'));
 		o.datatype = 'port';
 		o.default = '443';
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'network', _('传输'));
+		o = s.taboption('basic', form.ListValue, 'network', _('传输'));
 		o.value('tcp', 'TCP');
 		o.value('ws', 'WS');
 		o.value('grpc', 'gRPC');
@@ -74,16 +77,13 @@ return view.extend({
 		o.default = 'tcp';
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'security', _('安全'));
+		o = s.taboption('basic', form.ListValue, 'security', _('安全'));
 		o.modalonly = true;
 		o.value('none', _('无'));
 		o.value('tls', 'TLS');
 		o.value('reality', 'REALITY');
 		o.default = 'tls';
 		o.rmempty = false;
-
-		s.tab('protocol', _('协议参数'));
-		s.tab('transport', _('传输与安全'));
 
 		o = s.taboption('protocol', form.Value, 'uuid', _('UUID（VMess / VLESS）'));
 		o.modalonly = true;
@@ -160,12 +160,12 @@ return view.extend({
 		o.modalonly = true;
 		o.depends('network', 'grpc');
 
-		o = s.taboption('transport', form.Value, 'tls_sni', _('SNI / Server Name'));
+		o = s.taboption('security', form.Value, 'tls_sni', _('SNI / Server Name'));
 		o.modalonly = true;
 		o.depends('security', 'tls');
 		o.depends('security', 'reality');
 
-		o = s.taboption('transport', form.ListValue, 'tls_fp', _('uTLS Fingerprint'));
+		o = s.taboption('security', form.ListValue, 'tls_fp', _('uTLS Fingerprint'));
 		o.modalonly = true;
 		o.value('', _('默认'));
 		o.value('chrome', 'chrome');
@@ -178,17 +178,17 @@ return view.extend({
 		o.depends('security', 'tls');
 		o.depends('security', 'reality');
 
-		o = s.taboption('transport', form.Value, 'tls_alpn', _('ALPN（逗号分隔）'));
+		o = s.taboption('security', form.Value, 'tls_alpn', _('ALPN（逗号分隔）'));
 		o.modalonly = true;
 		o.placeholder = 'h2,http/1.1';
 		o.depends('security', 'tls');
 
-		o = s.taboption('transport', form.Flag, 'tls_insecure', _('允许不安全 TLS（不推荐）'));
+		o = s.taboption('security', form.Flag, 'tls_insecure', _('允许不安全 TLS（不推荐）'));
 		o.modalonly = true;
 		o.default = '0';
 		o.depends('security', 'tls');
 
-		o = s.taboption('transport', form.Value, 'reality_pbk', _('REALITY Public Key'));
+		o = s.taboption('security', form.Value, 'reality_pbk', _('REALITY Public Key'));
 		o.modalonly = true;
 		o.depends('security', 'reality');
 		o.validate = function(section_id, value) {
@@ -198,11 +198,11 @@ return view.extend({
 			return true;
 		};
 
-		o = s.taboption('transport', form.Value, 'reality_sid', _('REALITY Short ID'));
+		o = s.taboption('security', form.Value, 'reality_sid', _('REALITY Short ID'));
 		o.modalonly = true;
 		o.depends('security', 'reality');
 
-		o = s.taboption('transport', form.Value, 'reality_spx', _('REALITY SpiderX'));
+		o = s.taboption('security', form.Value, 'reality_spx', _('REALITY SpiderX'));
 		o.modalonly = true;
 		o.default = '/';
 		o.depends('security', 'reality');
@@ -212,22 +212,11 @@ return view.extend({
 			var td = origRenderRowActions ? origRenderRowActions.apply(this, arguments) : E('td', { 'class': 'td cbi-section-actions' });
 			if (!td)
 				td = E('td', { 'class': 'td cbi-section-actions' });
-
-			td.querySelectorAll('.cbi-button-edit').forEach(function(btn) {
-				btn.textContent = _('编辑');
-				btn.title = _('编辑');
-			});
-			td.querySelectorAll('.cbi-button-remove').forEach(function(btn) {
-				btn.textContent = _('删除');
-				btn.title = _('删除');
-			});
-
 			var cur = uci.get('manaray', 'global', 'current_node') || '';
 			var btn = E('button', {
 				'class': 'btn cbi-button cbi-button-apply',
 				'disabled': (cur === section_id),
 				'click': ui.createHandlerFn(this, function() {
-					btn.disabled = true;
 					return callSetCurrentNode(section_id).then(function(res) {
 						if (res && res.ok) {
 							ui.addNotification(null, E('p', {}, _('已切换当前节点')), 'info');
@@ -240,13 +229,9 @@ return view.extend({
 							});
 						}
 						ui.addNotification(null, E('p', {}, _('切换节点失败：') + ((res && res.message) || '')), 'danger');
-					}).catch(function(err) {
-						ui.addNotification(null, E('p', {}, _('切换节点失败：') + ((err && err.message) || String(err))), 'danger');
-					}).finally(function() {
-						btn.disabled = false;
 					});
 				})
-			}, (cur === section_id) ? _('当前') : _('设为当前'));
+			}, (cur === section_id) ? _('已选中') : _('设为当前'));
 
 			var container = td.querySelector('div') || td;
 			container.insertBefore(btn, container.firstChild);
@@ -254,7 +239,7 @@ return view.extend({
 		};
 
 		return m.render().then(function(el) {
-			var cssLink = document.querySelector('link[data-manaray-css="1"]');
+		var cssLink = document.querySelector('link[data-manaray-css="1"]');
 		if (!cssLink) {
 			cssLink = E('link', {
 				'rel': 'stylesheet',
@@ -267,8 +252,3 @@ return view.extend({
 		});
 	}
 });
-
-
-
-
-

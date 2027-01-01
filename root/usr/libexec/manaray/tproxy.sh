@@ -34,18 +34,43 @@ validate_cfg() {
 		echo "nft not found" >&2
 		return 1
 	}
+	command -v ip >/dev/null 2>&1 || {
+		echo "ip not found" >&2
+		return 1
+	}
 	return 0
 }
 
 cleanup_rules() {
 	command -v nft >/dev/null 2>&1 && nft delete table $NFT_TABLE >/dev/null 2>&1 || true
+	# 状态文件第2/3行为启动时的 mark/路由表，UCI 改过值后靠它才能删净旧规则
+	local saved_mark="" saved_table=""
+	if [ -f "$STATE_FILE" ]; then
+		saved_mark="$(sed -n '2p' "$STATE_FILE" 2>/dev/null)"
+		saved_table="$(sed -n '3p' "$STATE_FILE" 2>/dev/null)"
+	fi
 	if command -v ip >/dev/null 2>&1; then
-		while ip rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" >/dev/null 2>&1; do :; done
-		ip route del local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || true
-		while ip -6 rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" >/dev/null 2>&1; do :; done
-		ip -6 route del local ::/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || true
+		for mk in "$TPROXY_MARK" "$saved_mark"; do
+			[ -n "$mk" ] || continue
+			for tb in "$ROUTE_TABLE" "$saved_table"; do
+				[ -n "$tb" ] || continue
+				while ip rule del fwmark "$mk" table "$tb" >/dev/null 2>&1; do :; done
+				ip route del local 0.0.0.0/0 dev lo table "$tb" >/dev/null 2>&1 || true
+				while ip -6 rule del fwmark "$mk" table "$tb" >/dev/null 2>&1; do :; done
+				ip -6 route del local ::/0 dev lo table "$tb" >/dev/null 2>&1 || true
+			done
+		done
 	fi
 	rm -f "$NFT_FILE" "$STATE_FILE"
+}
+
+write_state() {
+	# $1=mode；状态文件：行1模式（兼容旧读取方），行2 mark，行3路由表
+	{
+		printf '%s\n' "$1"
+		printf '%s\n' "$TPROXY_MARK"
+		printf '%s\n' "$ROUTE_TABLE"
+	} > "$STATE_FILE"
 }
 
 setup_tproxy() {
@@ -55,12 +80,14 @@ setup_tproxy() {
 	validate_cfg || return 1
 	ip rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" 2>/dev/null || true
 	ip rule add fwmark "$TPROXY_MARK" table "$ROUTE_TABLE"
-	ip route replace local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" 2>/dev/null || ip route add local 0.0.0.0/0 dev lo table "$ROUTE_TABLE"
+	ip route del local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" 2>/dev/null || true
+	ip route add local 0.0.0.0/0 dev lo table "$ROUTE_TABLE"
 
 	if [ "$IPV6_PROXY" = "1" ]; then
 		ip -6 rule del fwmark "$TPROXY_MARK" table "$ROUTE_TABLE" 2>/dev/null || true
 		ip -6 rule add fwmark "$TPROXY_MARK" table "$ROUTE_TABLE"
-		ip -6 route replace local ::/0 dev lo table "$ROUTE_TABLE" 2>/dev/null || ip -6 route add local ::/0 dev lo table "$ROUTE_TABLE"
+		ip -6 route del local ::/0 dev lo table "$ROUTE_TABLE" 2>/dev/null || true
+		ip -6 route add local ::/0 dev lo table "$ROUTE_TABLE"
 	fi
 
 	cat > "$NFT_FILE" <<EOF
@@ -107,7 +134,7 @@ EOF
 		cleanup_rules
 		return 1
 	}
-	echo "tproxy" > "$STATE_FILE"
+	write_state "tproxy"
 }
 
 setup_redirect() {
@@ -141,27 +168,36 @@ EOF
 		cleanup_rules
 		return 1
 	}
-	echo "redirect" > "$STATE_FILE"
+	write_state "redirect"
 }
 
 load_cfg
 
 case "$1" in
 	start|restart)
-		if [ "$PROXY_MODE" = "redirect" ]; then
-			setup_redirect
-		elif [ "$PROXY_MODE" = "tproxy" ]; then
-			setup_tproxy
-		else
-			cleanup_rules
-		fi
+		case "$PROXY_MODE" in
+			redirect)
+				setup_redirect
+				;;
+			tproxy)
+				setup_tproxy
+				;;
+			none|"")
+				cleanup_rules
+				;;
+			*)
+				echo "Unsupported proxy_mode: $PROXY_MODE" >&2
+				cleanup_rules
+				exit 1
+				;;
+		esac
 		;;
 	stop)
 		cleanup_rules
 		;;
 	status)
 		if [ -f "$STATE_FILE" ]; then
-			cat "$STATE_FILE"
+			head -n 1 "$STATE_FILE"
 			exit 0
 		else
 			echo "stopped"
@@ -173,3 +209,5 @@ case "$1" in
 		exit 1
 		;;
 esac
+
+

@@ -12,6 +12,7 @@ Makefile text eol=lf
 
 root/etc/init.d/manaray chmod=+x
 root/etc/uci-defaults/40_luci-manaray chmod=+x
+root/etc/hotplug.d/firewall/99-manaray chmod=+x
 root/usr/libexec/manaray/*.sh chmod=+x
 root/usr/libexec/manaray/*.uc chmod=+x
-root/usr/share/rpcd/ucode/luci.manaray chmod=+x
+root/usr/share/rpcd/ucode/manaray chmod=+x

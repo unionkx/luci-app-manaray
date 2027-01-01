@@ -1,27 +1,40 @@
 # luci-app-manaray
 
-## 安装
+面向 OpenWrt 25.12 的 ManaRay（Xray）LuCI 管理插件。
 
-1. 准备环境：OpenWrt 25.12（`apk`），已安装系统 `xray-core`（本插件不包含 Xray 二进制）。
-2. 将 APK 上传到路由器（如 `/tmp/`），执行：
+## 1. 安装
+
+前置条件：系统已安装 `xray-core`（本插件不捆绑、不覆盖 Xray 二进制）。
 
 ```sh
+# 上传 APK 到路由器后安装（本地离线）
 apk update
-apk add --allow-untrusted /tmp/luci-app-manaray_*.apk
+apk add --allow-untrusted --no-network /tmp/luci-app-manaray_*.apk
 ```
 
-安装完成后刷新 LuCI 页面（或重新登录 LuCI）。
+安装后插件默认**未启用**，不会自动启动，也不会自动接管流量。
 
-## 开启
+## 2. 开启
 
-1. 在 LuCI 打开 `服务 -> ManaRay`。
-2. 进入“分流规则”，先点击更新 GeoIP / GeoSite（首次安装时 `/usr/share/xray` 可能不存在，点击更新后会自动创建目录并下载数据）。
-3. 进入“概览”，确认“当前节点”已选择（可先在“节点”页添加），然后开启“启用服务”并保存应用（或执行 `/etc/init.d/manaray start`）。
+1. 浏览器进入 LuCI：`服务 -> ManaRay`。
+2. 在「概览」中勾选“启用服务”，按需选择代理模式（`none` / `tproxy` / `redirect`），保存并应用。
+3. 点击“启动服务”（或“重启服务”）使配置生效。
+4. 如需开机自启，SSH 执行一次：
 
-说明：默认分流模式为 `bypass_cn`，依赖 `geoip.dat` / `geosite.dat`；未更新 Geo 数据时可能导致配置校验失败、服务无法启动。
+```sh
+/etc/init.d/manaray enable
+```
 
-## 使用
+说明：LuCI 页面中的“启动/重启”只会立即启动服务，不会自动设置开机自启。
 
-1. 在“节点”页手动添加节点，并在“概览”页选择当前节点。
-2. 在“概览”页设置代理模式（`tproxy` / `redirect` / `none`）与端口，按需保存并启动/重启服务。
-3. 在“状态与日志”页查看运行状态、日志与诊断；如需停止服务，在“概览”关闭启用或执行 `/etc/init.d/manaray stop`。
+## 3. 使用
+
+1. **添加节点**：在「节点」页手动新增节点（支持 VLESS/VMess/Trojan/Shadowsocks）。
+2. **选择节点**：在「节点」页将目标节点设为当前节点。
+3. **更新 Geo 数据（首次使用建议）**：在「分流规则」页点击更新 GeoIP/GeoSite。`/usr/share/xray` 目录若不存在，点击更新时会自动创建；更新成功后会写入对应 `*.dat` 文件。
+4. **设置分流**：在「分流规则」页选择模式（`bypass_cn` / `gfw` / `global`）并按需填写自定义规则，保存并应用。
+5. **生效与检查**：回到「概览」执行启动/重启，在「状态与日志」查看运行状态与日志；需要彻底清理透明代理残留时可执行：
+
+```sh
+/usr/libexec/manaray/tproxy.sh stop
+```
