@@ -276,7 +276,7 @@ const methods = {
 				node_count: count_uci_sections(cursor, 'node'),
 				sub_count: count_uci_sections(cursor, 'subscribe'),
 				rule_mode: str(rules.mode ?? 'bypass_cn'),
-				geo_source: str(rules.geo_source ?? 'v2raya-dist-rules-dat'),
+				geo_source: ALLOWED_GEO_SOURCES[str(rules.geo_source ?? '')] ? str(rules.geo_source) : 'v2raya-dist-rules-dat',
 				flow_offloading: (str(cursor.get('firewall', '@defaults[0]', 'flow_offloading') ?? '0') === '1' || str(cursor.get('firewall', '@defaults[0]', 'flow_offloading_hw') ?? '0') === '1'),
 				geo_auto_update: (str(rules.geo_auto_update ?? '0') === '1'),
 				geo_auto_interval: str(rules.geo_auto_interval ?? 'weekly'),
@@ -381,6 +381,7 @@ const methods = {
 		}
 	},
 
+	// 兼容保留接口：当前前端未调用（前端使用 tail_log 分标签拉取），保留供外部/旧调用方使用
 	logs: {
 		args: { lines: 'string' },
 		call: function(req) {
@@ -637,6 +638,7 @@ const methods = {
 	}
 };
 
+// 兼容保留别名：前端使用 update_subscribe，保留 update_sub 供旧调用方/外部调用
 methods.update_sub = methods.update_subscribe;
 
 return { 'luci.manaray': methods };

@@ -379,40 +379,110 @@ function parse_nodes(raw_text) {
 	return nodes;
 }
 
+function parse_http_headers(raw) {
+	let headers = {};
+	for (let line in split(str(raw ?? ''), /\r?\n/)) {
+		let idx = index(line, ':');
+		if (idx <= 0)
+			continue;
+		let name = lc(trim(substr(line, 0, idx)));
+		let value = trim(substr(line, idx + 1));
+		if (name !== '')
+			headers[name] = value;
+	}
+	return headers;
+}
+
+function resolve_redirect_url(current_url, location) {
+	let loc = trim(str(location ?? ''));
+	if (loc === '')
+		return '';
+	if (match(loc, /^https?:\/\//i) != null)
+		return loc;
+	// 仅支持绝对 http(s) 重定向目标；不跟随相对/协议相对/其他 scheme，避免绕过校验。
+	return '';
+}
+
 function fetch_subscription(url, sub_id) {
 	fs.mkdir(RUNTIME_DIR, 0o755);
-	let tmp_file = `${RUNTIME_DIR}/sub_${sub_id}.tmp`;
-	let cmd = '';
+	let safe_id = replace(str(sub_id), /[^A-Za-z0-9_-]/g, '_');
+	if (safe_id === '')
+		safe_id = 'default';
+	let tmp_file = `${RUNTIME_DIR}/sub_${safe_id}.tmp`;
+	let hdr_file = `${RUNTIME_DIR}/sub_${safe_id}.hdr`;
+	let code_file = `${RUNTIME_DIR}/sub_${safe_id}.code`;
+	let has_curl = fs.stat('/usr/bin/curl');
+	let has_uclient = fs.stat('/bin/uclient-fetch') || fs.stat('/usr/bin/uclient-fetch');
 
-	if (fs.stat('/usr/bin/curl')) {
-		cmd = sprintf(
-			'curl -fsSL --proto "=http,https" --max-redirs 5 --connect-timeout 15 --max-time 60 --max-filesize %d -o %s %s',
-			MAX_SUB_BYTES,
-			shell_quote(tmp_file),
-			shell_quote(url)
-		);
-	} else if (fs.stat('/bin/uclient-fetch') || fs.stat('/usr/bin/uclient-fetch')) {
-		cmd = sprintf(
-			'uclient-fetch -q -T 60 -O %s %s',
-			shell_quote(tmp_file),
-			shell_quote(url)
-		);
-	} else {
+	if (!has_curl && !has_uclient)
 		return { ok: false, err: '未检测到 curl 或 uclient-fetch' };
+
+	let current_url = trim(str(url ?? ''));
+	for (let hop = 0; hop <= 5; hop++) {
+		if (!is_http_url(current_url)) {
+			for (let f in [tmp_file, hdr_file, code_file]) { if (fs.stat(f)) fs.unlink(f); }
+			return { ok: false, err: '订阅地址无效或重定向目标不允许（仅支持 http/https，且禁止 localhost/内网地址）' };
+		}
+
+		for (let f in [tmp_file, hdr_file, code_file]) { if (fs.stat(f)) fs.unlink(f); }
+
+		let http_code = 0;
+		let rc = 1;
+		if (has_curl) {
+			let cmd = sprintf(
+				'curl -sS --proto "=http,https" --connect-timeout 15 --max-time 60 --max-filesize %d -o %s -D %s -w "%%{http_code}" --max-redirs 0 %s >%s 2>/dev/null',
+				MAX_SUB_BYTES,
+				shell_quote(tmp_file),
+				shell_quote(hdr_file),
+				shell_quote(current_url),
+				shell_quote(code_file)
+			);
+			rc = system(cmd);
+			let code_raw = trim(fs.readfile(code_file) ?? '');
+			http_code = int(code_raw);
+			if (http_code != http_code)
+				http_code = 0;
+		} else {
+			// uclient-fetch 不支持安全的手动重定向控制；禁用自动重定向，避免 SSRF 绕过。
+			let cmd = sprintf(
+				'uclient-fetch -q -T 60 --max-redirect=0 -O %s %s >/dev/null 2>&1',
+				shell_quote(tmp_file),
+				shell_quote(current_url)
+			);
+			rc = system(cmd);
+			// 无法可靠读取状态码；仅在成功下载时视为 200。
+			http_code = (rc === 0) ? 200 : 0;
+		}
+
+		if (http_code >= 301 && http_code <= 308 && http_code !== 304) {
+			if (hop >= 5) {
+				for (let f in [tmp_file, hdr_file, code_file]) { if (fs.stat(f)) fs.unlink(f); }
+				return { ok: false, err: '订阅重定向次数过多' };
+			}
+			let headers = parse_http_headers(fs.readfile(hdr_file) ?? '');
+			let loc = resolve_redirect_url(current_url, headers.location ?? '');
+			if (loc === '' || !is_http_url(loc)) {
+				for (let f in [tmp_file, hdr_file, code_file]) { if (fs.stat(f)) fs.unlink(f); }
+				return { ok: false, err: '订阅重定向目标无效或不允许（仅支持 http/https，且禁止 localhost/内网地址）' };
+			}
+			current_url = loc;
+			continue;
+		}
+
+		let st = fs.stat(tmp_file);
+		if (rc !== 0 || http_code < 200 || http_code >= 300 || !st || st.type !== 'file' || (st.size ?? 0) === 0 || (st.size ?? 0) > MAX_SUB_BYTES) {
+			for (let f in [tmp_file, hdr_file, code_file]) { if (fs.stat(f)) fs.unlink(f); }
+			return { ok: false, err: '拉取订阅失败或内容为空/超限' };
+		}
+
+		try { fs.chmod(tmp_file, 0o600); } catch (e) { }
+		let content = fs.readfile(tmp_file) ?? '';
+		for (let f in [tmp_file, hdr_file, code_file]) { if (fs.stat(f)) fs.unlink(f); }
+		return { ok: true, content: content };
 	}
 
-	let rc = system(cmd + ' >/dev/null 2>&1');
-	let st = fs.stat(tmp_file);
-	if (rc !== 0 || !st || st.type !== 'file' || (st.size ?? 0) === 0 || (st.size ?? 0) > MAX_SUB_BYTES) {
-		if (st)
-			fs.unlink(tmp_file);
-		return { ok: false, err: '拉取订阅失败或内容为空/超限' };
-	}
-
-	try { fs.chmod(tmp_file, 0o600); } catch (e) { }
-	let content = fs.readfile(tmp_file) ?? '';
-	fs.unlink(tmp_file);
-	return { ok: true, content: content };
+	for (let f in [tmp_file, hdr_file, code_file]) { if (fs.stat(f)) fs.unlink(f); }
+	return { ok: false, err: '订阅重定向次数过多' };
 }
 
 function now_timestamp() {
