@@ -479,8 +479,28 @@ const methods = {
 			} else if (key === 'config') {
 				let raw = read_file_safe(CONFIG_JSON);
 				if (raw !== '') {
-					raw = replace(raw, /("(?:id|password)"\s*:\s*")[^"]*(")/g, '$1***$2');
-					content = tail_text(raw, lines);
+					try {
+						let obj = json(raw);
+						if (type(obj) === 'object' && type(obj.outbounds) === 'array') {
+							for (let out in obj.outbounds) {
+								if (type(out.settings) === 'object') {
+									if (out.settings.id != null) out.settings.id = '*****REDACTED*****';
+									if (out.settings.password != null) out.settings.password = '*****REDACTED*****';
+									if (out.settings.uuid != null) out.settings.uuid = '*****REDACTED*****';
+								}
+								if (type(out.streamSettings) === 'object') {
+									let rs = out.streamSettings.realitySettings;
+									if (type(rs) === 'object') {
+										if (rs.shortId != null) rs.shortId = '*****REDACTED*****';
+										if (rs.spiderX != null) rs.spiderX = '*****REDACTED*****';
+									}
+								}
+							}
+						}
+						content = tail_text(sprintf('%.2J\n', obj), lines);
+					} catch (e) {
+						content = tail_text('[配置文件不是有效 JSON，已隐藏原始内容]\n', lines);
+					}
 				}
 			} else if (key === 'xray') {
 				let res = exec_capture(`logread -e xray 2>/dev/null | tail -n ${lines}`);

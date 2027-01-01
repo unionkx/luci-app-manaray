@@ -69,8 +69,12 @@ start_service() {
 
 	mkdir -p "$RUNTIME_DIR"
 
+	# 先清理旧规则，避免校验失败或二进制启动失败后保留不一致接管状态。
+	"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+
 	if ! /usr/bin/ucode "$GEN_SCRIPT"; then
-		logger -t "$NAME" "配置生成或 xray run -test 校验失败，终止启动"
+		logger -t "$NAME" "配置生成或 xray run -test 校验失败，终止启动并清理透明代理规则"
+		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
 		return 1
 	fi
 
@@ -88,7 +92,11 @@ start_service() {
 	procd_close_instance
 
 	if [ "$proxy_mode" = "tproxy" ] || [ "$proxy_mode" = "redirect" ]; then
-		"$TPROXY_SCRIPT" restart >/dev/null 2>&1 || logger -t "$NAME" "透明代理规则应用失败"
+		if ! "$TPROXY_SCRIPT" restart >/dev/null 2>&1; then
+			logger -t "$NAME" "透明代理规则应用失败，已回滚并停止透明代理接管"
+			"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+			return 1
+		fi
 	else
 		"$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
 	fi

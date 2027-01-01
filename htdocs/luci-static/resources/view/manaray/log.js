@@ -114,7 +114,7 @@ return view.extend({
 						result.settings = {
 							address: o.settings.address,
 							port: o.settings.port,
-							id: '*****REDACDED*****',
+							id: '*****REDACTED*****',
 							alterId: o.settings.alterId,
 							security: o.settings.security
 						};
@@ -122,32 +122,25 @@ return view.extend({
 						result.settings = {
 							address: o.settings.address,
 							port: o.settings.port,
-							id: '*****REDACDED*****',
+							id: '*****REDACTED*****',
 							encryption: o.settings.encryption
 						};
 					} else if (o.protocol === 'trojan' && o.settings) {
 						result.settings = {
 							address: o.settings.address,
 							port: o.settings.port,
-							password: '*****REDACDED*****'
+							password: '*****REDACTED*****'
 						};
 					} else if (o.protocol === 'shadowsocks' && o.settings) {
 						result.settings = {
 							address: o.settings.address,
 							port: o.settings.port,
 							method: o.settings.method,
-							password: '*****REDACDED*****'
+							password: '*****REDACTED*****'
 						};
-					} else if (o.protocol === 'reality' && o.settings) {
-						// Redact REALITY private fields, keep publicKey
-						result.settings = {
-							show: o.settings.show,
-							publicKey: '*****REDACDED*****',
-							fingerprint: o.settings.fingerprint,
-							serverName: o.settings.serverName,
-							shortId: '*****REDACDED*****',
-							spiderX: '*****REDACDED*****'
-						};
+					} else if (o.streamSettings && o.streamSettings.realitySettings) {
+						// publicKey is public by nature; spiderX/shortId are not RPC credentials.
+						result.streamSettings = o.streamSettings;
 					} else if (o.protocol === 'freedom' || o.protocol === 'blackhole') {
 						result.settings = o.settings;
 					}

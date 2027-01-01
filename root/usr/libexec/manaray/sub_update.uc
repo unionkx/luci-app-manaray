@@ -687,14 +687,7 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 		return { ok: false, err: '未解析出有效节点，已保留原有节点' };
 	}
 
-	let old_nodes = [];
-	cursor.foreach(NAME, 'node', function(s) {
-		if (s.sub_id === sub_id && s['.name'])
-			push(old_nodes, s['.name']);
-	});
-	for (let name in old_nodes)
-		cursor.delete(NAME, name);
-
+	let new_node_names = [];
 	let imported = 0;
 	for (let node in parsed) {
 		let sec_name = cursor.add(NAME, 'node');
@@ -706,12 +699,38 @@ function update_one_sub(cursor, sub_id, sub_cfg) {
 			if (v != null && str(v) !== '')
 				cursor.set(NAME, sec_name, k, str(v));
 		}
+		push(new_node_names, sec_name);
 		imported++;
 	}
 
 	let ts = now_timestamp();
 	cursor.set(NAME, sub_id, 'node_count', str(imported));
 	cursor.set(NAME, sub_id, 'last_update', ts);
+	let committed = cursor.commit(NAME);
+	if (!committed) {
+		for (let name in new_node_names) {
+			let new_name = new_node_names[name];
+			cursor.delete(NAME, new_name);
+		}
+		cursor.commit(NAME);
+		set_sub_status(sub_id, false, 0, '订阅更新提交失败，已保留原有节点');
+		fs.rmdir(lock_dir);
+		return { ok: false, err: '订阅更新提交失败，已保留原有节点' };
+	}
+
+	let old_nodes = [];
+	cursor.foreach(NAME, 'node', function(s) {
+		if (s.sub_id === sub_id && s['.name']) {
+				let keep = false;
+			for (let name in new_node_names) {
+				let new_name = new_node_names[name];
+				if (new_name === s['.name']) keep = true;
+			}
+			if (!keep) push(old_nodes, s['.name']);
+		}
+	});
+	for (let name in old_nodes)
+		cursor.delete(NAME, name);
 	cursor.commit(NAME);
 
 	system(sprintf('logger -t manaray-sub %s', shell_quote(`订阅 ${sub_id} 更新成功，导入 ${imported} 个节点`)));
