@@ -4,7 +4,7 @@ on:
     branches:
       - ice
     tags:
-      - '*ice'
+      - '[0-9]*'
   pull_request:
     branches:
       - ice
@@ -122,13 +122,13 @@ jobs:
           echo "PKG_VERSION=$ver"
           echo "$ver" | grep -Eq '^[0-9]{10}$'
 
-      - name: Tag matches PKG_VERSION + ice (tag push)
+      - name: Tag matches PKG_VERSION (tag push)
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^PKG_VERSION:=//p' Makefile | head -n1)
           tag="${GITHUB_REF_NAME}"
           echo "tag=$tag version=$ver"
-          [ "$tag" = "${ver}ice" ] || { echo "Tag must equal ${ver}ice"; exit 1; }
+          [ "$tag" = "$ver" ] || { echo "Tag must equal PKG_VERSION"; exit 1; }
 
 

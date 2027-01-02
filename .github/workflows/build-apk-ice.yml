@@ -104,8 +104,8 @@ jobs:
 
           VER=$(sed -n 's/^PKG_VERSION:=//p' "${SRC}/Makefile" | head -n1)
           [ -n "$VER" ] || { echo "PKG_VERSION missing"; exit 1; }
-          # PKG_VERSION 为纯数字时间戳（APK 兼容）；Release/Tag/文件名统一追加 ice 后缀。
-          REL_VER="${VER}ice"
+          # PKG_VERSION 为纯数字时间戳（APK 兼容）；Release/Tag/文件名与 PKG_VERSION 一致。
+          REL_VER="${VER}"
           # APK 内部 version 必须为合法 APK 版本（纯数字时间戳已满足）。
           APK_VER="$VER"
           case "$APK_VER" in
