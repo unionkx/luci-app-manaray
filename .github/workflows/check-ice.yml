@@ -115,20 +115,20 @@ jobs:
           print('depends consistent:', ' '.join(sorted(deps_mk)))
           PY
 
-      - name: Version format (yymmddhhmm + ice)
+      - name: Version format (yymmddhhmm digits, APK-compatible)
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^PKG_VERSION:=//p' Makefile | head -n1)
           echo "PKG_VERSION=$ver"
-          echo "$ver" | grep -Eq '^[0-9]{10}ice$'
+          echo "$ver" | grep -Eq '^[0-9]{10}$'
 
-      - name: Tag matches PKG_VERSION (tag push)
+      - name: Tag matches PKG_VERSION + ice (tag push)
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^PKG_VERSION:=//p' Makefile | head -n1)
           tag="${GITHUB_REF_NAME}"
           echo "tag=$tag version=$ver"
-          [ "$tag" = "$ver" ] || { echo "Tag must equal PKG_VERSION"; exit 1; }
+          [ "$tag" = "${ver}ice" ] || { echo "Tag must equal ${ver}ice"; exit 1; }
 
 
