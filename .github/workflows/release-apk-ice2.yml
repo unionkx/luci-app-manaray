@@ -1,0 +1,162 @@
+name: Build APK ice2
+
+on:
+  repository_dispatch:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Create GitHub Release (正式版)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OPENWRT_VERSION: '25.12.7'
+  SDK_ARCH_DIR: 'x86/64'
+  SDK_TAR_NAME: 'openwrt-sdk-25.12.7-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst'
+  PKG_NAME: manaray
+
+jobs:
+  build-apk:
+    name: Build APK
+    if: github.ref == 'refs/heads/ice2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          path: pkg-src
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl rsync zstd fakeroot
+
+      - name: Cache OpenWrt SDK
+        id: cache-sdk
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/${{ env.SDK_TAR_NAME }}
+            /tmp/sha256sums
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-${{ env.SDK_ARCH_DIR }}-${{ env.SDK_TAR_NAME }}
+
+      - name: Download OpenWrt SDK (for apk tool)
+        if: steps.cache-sdk.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          BASES=(
+            "https://mirrors.ustc.edu.cn/openwrt/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
+            "https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
+            "https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${SDK_ARCH_DIR}"
+          )
+          ok=0
+          for BASE in "${BASES[@]}"; do
+            echo "Trying: ${BASE}"
+            rm -f /tmp/sha256sums "/tmp/${SDK_TAR_NAME}"
+            if curl -fL --retry 2 --retry-delay 3 --connect-timeout 20 --max-time 600 -o /tmp/sha256sums "${BASE}/sha256sums" \
+              && curl -fL --retry 2 --retry-delay 3 --connect-timeout 20 --max-time 600 -o "/tmp/${SDK_TAR_NAME}" "${BASE}/${SDK_TAR_NAME}"; then
+              ok=1
+              break
+            fi
+            echo "Download failed from ${BASE}, trying next mirror..."
+          done
+          [ "$ok" = "1" ] || { echo "All SDK download sources failed"; exit 1; }
+
+      - name: Extract OpenWrt SDK
+        run: |
+          set -euo pipefail
+          (cd /tmp && grep "${SDK_TAR_NAME}" sha256sums | sed 's/ \*/  /' | sha256sum -c -)
+          mkdir -p "${GITHUB_WORKSPACE}/sdk"
+          tar --use-compress-program=zstd -xf "/tmp/${SDK_TAR_NAME}" -C "${GITHUB_WORKSPACE}/sdk" --strip-components=1
+
+      - name: Build APK package
+        run: |
+          set -euo pipefail
+          SDK="${GITHUB_WORKSPACE}/sdk"
+          SRC="${GITHUB_WORKSPACE}/pkg-src"
+          PKGROOT="${GITHUB_WORKSPACE}/pkgroot"
+          DIST="${GITHUB_WORKSPACE}/dist"
+          rm -rf "$PKGROOT" "$DIST"
+          mkdir -p "$PKGROOT" "$DIST"
+
+          # copy package files (root/ maps to /)
+          rsync -a "${SRC}/root/" "${PKGROOT}/"
+          mkdir -p "${PKGROOT}/www"
+          rsync -a "${SRC}/htdocs/" "${PKGROOT}/www/"
+
+          # permissions
+          chmod 755 "${PKGROOT}/etc/init.d/manaray" \
+                    "${PKGROOT}/etc/uci-defaults/40_luci-manaray" \
+                    "${PKGROOT}/usr/libexec/manaray/"*.sh \
+                    "${PKGROOT}/usr/libexec/manaray/"*.uc \
+                    "${PKGROOT}/usr/share/rpcd/ucode/manaray"
+          if [ -f "${PKGROOT}/etc/hotplug.d/firewall/99-manaray" ]; then
+            chmod 755 "${PKGROOT}/etc/hotplug.d/firewall/99-manaray"
+          fi
+
+          VER=$(sed -n 's/^PKG_VERSION:=//p' "${SRC}/Makefile" | head -n1)
+          [ -n "$VER" ] || { echo "PKG_VERSION missing"; exit 1; }
+          # PKG_VERSION is digits-only (APK-compatible).
+          APK_VER="$VER"
+          case "$APK_VER" in
+            [0-9]*) ;;
+            *) APK_VER="0.${APK_VER}" ;;
+          esac
+
+          APK=""
+          for c in "${SDK}/staging_dir/host/bin/apk" "${SDK}/staging_dir/hostpkg/bin/apk" "$(command -v apk || true)"; do
+            if [ -n "$c" ] && [ -x "$c" ]; then APK="$c"; break; fi
+          done
+          [ -n "$APK" ] || { echo "apk tool not found in SDK"; find "${SDK}/staging_dir" -name 'apk*' -type f | head -20; exit 1; }
+          echo "Using apk tool: $APK"
+
+          # build .apk (OpenWrt 25.12 / Alpine APK format)
+          mkdir -p "${GITHUB_WORKSPACE}/pkg-scripts"
+          printf '%s\n' '#!/bin/sh' '[ -f /etc/uci-defaults/40_luci-manaray ] && sh /etc/uci-defaults/40_luci-manaray' 'exit 0' > "${GITHUB_WORKSPACE}/pkg-scripts/post-install"
+          chmod 755 "${GITHUB_WORKSPACE}/pkg-scripts/post-install"
+
+          fakeroot "$APK" mkpkg \
+            --info "name:${PKG_NAME}" \
+            --info "version:${APK_VER}" \
+            --info "description:ManaRay Xray client for LuCI (OpenWrt 25.12) ${VER}" \
+            --info "arch:noarch" \
+            --info "license:Apache-2.0" \
+            --info "origin:github.com/unionkx/manaray" \
+            --info "url:https://github.com/unionkx/manaray" \
+            --info "depends:ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus ip-full kmod-nft-tproxy kmod-nft-socket curl" \
+            --files "$PKGROOT" \
+            --script "post-install:${GITHUB_WORKSPACE}/pkg-scripts/post-install" \
+            --output "${DIST}/manaray_${VER}_all.apk"
+
+          ls -la "${DIST}/"
+          (cd "${DIST}" && sha256sum ./*.apk > sha256sums.txt && sha256sum -c sha256sums.txt)
+          echo "PKG_VER=$VER" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: manaray-ice2
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: ${{ github.event.inputs.publish_release == 'true' }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.PKG_VER }}
+          name: ManaRay ${{ env.PKG_VER }}
+          prerelease: false
+          generate_release_notes: true
+          overwrite_files: true
+          files: |
+            dist/*.apk
+            dist/sha256sums.txt
