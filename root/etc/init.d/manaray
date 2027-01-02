@@ -65,6 +65,18 @@ update_cron() {
 	/etc/init.d/cron reload >/dev/null 2>&1 || true
 }
 
+xray_running() {
+	local cmd
+	for cmd in /proc/[0-9]*/cmdline; do
+		[ -r "$cmd" ] || continue
+		# /proc cmdline 以 NUL 分隔；tr 后按空格匹配
+		if tr '\000' ' ' < "$cmd" 2>/dev/null | grep -Fq "xray run -c /var/etc/manaray/config.json"; then
+			return 0
+		fi
+	done
+	return 1
+}
+
 apply_tproxy_soon() {
 	# Xray 由 procd 在本脚本返回后拉起，规则须等其监听端口后再下发，避免短暂黑洞
 	local port_hex=""
@@ -82,7 +94,6 @@ apply_tproxy_soon() {
 	config_get tport global tproxy_port "10809"
 	port_hex="$(printf '%04X' "$tport" 2>/dev/null)"
 	(
-		echo "$$" > "$apply_pid_file"
 		i=0
 		while [ "$i" -lt 10 ]; do
 			if [ -n "$port_hex" ] && grep -Eq ":${port_hex} [0-9A-F]+:[0-9A-F]+ 0A" /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
@@ -92,11 +103,11 @@ apply_tproxy_soon() {
 			sleep 1
 		done
 		[ "$(uci -q get ${NAME}.global.enabled)" = "1" ] || { rm -f "$apply_pid_file"; exit 0; }
-		ps w 2>/dev/null | grep 'xray run -c /var/etc/manaray/config.json' | grep -v grep >/dev/null 2>&1 || \
-			{ rm -f "$apply_pid_file"; exit 0; }
+		xray_running || { rm -f "$apply_pid_file"; exit 0; }
 		"$TPROXY_SCRIPT" start >/dev/null 2>&1 || logger -t "$NAME" "透明代理规则应用失败"
 		rm -f "$apply_pid_file"
 	) &
+	echo $! > "$apply_pid_file"
 }
 
 start_service() {
