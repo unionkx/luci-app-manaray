@@ -1,5 +1,5 @@
 {
-	"luci-app-manaray": {
+	"manaray": {
 		"description": "Grant UCI and RPCD access for ManaRay LuCI app",
 		"read": {
 			"uci": [
