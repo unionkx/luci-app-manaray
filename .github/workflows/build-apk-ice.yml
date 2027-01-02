@@ -136,7 +136,7 @@ jobs:
             --info "depends:ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus ip-full kmod-nft-tproxy kmod-nft-socket curl" \
             --files "$PKGROOT" \
             --script "post-install:${GITHUB_WORKSPACE}/pkg-scripts/post-install" \
-            --output "${DIST}/${PKG_NAME}_${REL_VER}_all.apk"
+            --output "${DIST}/manaray_${REL_VER}_all.apk"
 
           ls -la "${DIST}/"
           (cd "${DIST}" && sha256sum ./*.apk > sha256sums.txt && sha256sum -c sha256sums.txt)
