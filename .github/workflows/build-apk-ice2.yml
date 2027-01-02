@@ -1,6 +1,7 @@
 name: Build APK ice2
 
 on:
+  repository_dispatch:
   workflow_dispatch:
     inputs:
       publish_release:
