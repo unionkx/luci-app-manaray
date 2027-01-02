@@ -6,7 +6,7 @@
 			"type": "firstchild"
 		},
 		"depends": {
-			"acl": [ "luci-app-manaray" ],
+			"acl": [ "manaray" ],
 			"uci": { "manaray": true }
 		}
 	},
