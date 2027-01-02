@@ -1,6 +1,7 @@
 name: Build APK main
 
 on:
+  repository_dispatch:
   workflow_dispatch:
     inputs:
       publish_release:
