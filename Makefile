@@ -5,7 +5,7 @@ LUCI_DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus +ip-full +kmod
 LUCI_PKGARCH:=all
 
 PKG_NAME:=luci-app-manaray
-PKG_VERSION:=2701020759
+PKG_VERSION:=2701021535
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=unionkx
