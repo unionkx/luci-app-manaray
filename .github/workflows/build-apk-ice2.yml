@@ -20,7 +20,7 @@ env:
   OPENWRT_VERSION: '25.12.7'
   SDK_ARCH_DIR: 'x86/64'
   SDK_TAR_NAME: 'openwrt-sdk-25.12.7-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst'
-  PKG_NAME: luci-app-manaray
+  PKG_NAME: manaray
 
 jobs:
   build-apk:
