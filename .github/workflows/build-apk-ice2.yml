@@ -143,7 +143,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: luci-app-manaray-ice2
+          name: manaray-ice2
           path: dist/*
           if-no-files-found: error
 
