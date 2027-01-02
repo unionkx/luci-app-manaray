@@ -4,8 +4,6 @@ NAME="manaray"
 RUNTIME_DIR="/var/etc/manaray"
 CONFIG_FILE="${RUNTIME_DIR}/config.json"
 TPROXY_SCRIPT="/usr/libexec/manaray/tproxy.sh"
-XRAY_BIN="$(uci -q get ${NAME}.global.xray_bin)"
-[ -z "$XRAY_BIN" ] && XRAY_BIN="/usr/bin/xray"
 
 enabled="$(uci -q get ${NAME}.global.enabled)"
 [ "$enabled" = "1" ] || exit 0
@@ -14,8 +12,6 @@ enabled="$(uci -q get ${NAME}.global.enabled)"
 
 xray_running=0
 if ps w 2>/dev/null | grep 'xray run -c /var/etc/manaray/config.json' | grep -v grep >/dev/null 2>&1; then
-	xray_running=1
-elif [ -x "$XRAY_BIN" ] && pidof "$(basename "$XRAY_BIN")" >/dev/null 2>&1; then
 	xray_running=1
 fi
 
