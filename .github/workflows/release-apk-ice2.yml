@@ -4,11 +4,21 @@ on:
   repository_dispatch:
   workflow_dispatch:
     inputs:
+      ref:
+        description: '要构建的分支或 Tag（留空则用当前分支）'
+        required: false
+        type: string
+        default: ''
       publish_release:
-        description: 'Create GitHub Release (正式版)'
+        description: '发布 GitHub Release'
         required: false
         type: boolean
         default: false
+      prerelease:
+        description: '标记为预发布（Prerelease）'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -26,13 +36,14 @@ env:
 jobs:
   build-apk:
     name: Build APK
-    if: github.ref == 'refs/heads/ice2'
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/ice2'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref || github.ref }}
           path: pkg-src
 
       - name: Install build dependencies
@@ -149,12 +160,12 @@ jobs:
           if-no-files-found: error
 
       - name: Create GitHub Release
-        if: ${{ github.event.inputs.publish_release == 'true' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.PKG_VER }}
           name: ManaRay ${{ env.PKG_VER }}
-          prerelease: false
+          prerelease: ${{ inputs.prerelease }}
           generate_release_notes: true
           overwrite_files: true
           files: |
