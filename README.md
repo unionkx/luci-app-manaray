@@ -1,4 +1,4 @@
-# luci-app-manaray
+# manaray
 
 面向 OpenWrt 25.12 的 ManaRay（Xray）LuCI 管理插件。
 
@@ -9,7 +9,7 @@
 ```sh
 # 上传 APK 到路由器后安装（本地离线）
 apk update
-apk add --allow-untrusted --no-network /tmp/luci-app-manaray_*.apk
+apk add --allow-untrusted --no-network /tmp/manaray_*_all.apk
 ```
 
 安装后插件默认**未启用**，不会自动启动，也不会自动接管流量。
