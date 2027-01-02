@@ -104,16 +104,8 @@ jobs:
 
           VER=$(sed -n 's/^PKG_VERSION:=//p' "${SRC}/Makefile" | head -n1)
           [ -n "$VER" ] || { echo "PKG_VERSION missing"; exit 1; }
-          # APK version must start with a digit; strip ice/ice2 prefix or suffix for internal version.
+          # PKG_VERSION is digits-only (APK-compatible).
           APK_VER="$VER"
-          case "$APK_VER" in
-            ice2*) APK_VER="${APK_VER#ice2}" ;;
-            ice*) APK_VER="${APK_VER#ice}" ;;
-          esac
-          case "$APK_VER" in
-            *ice2) APK_VER="${APK_VER%ice2}" ;;
-            *ice) APK_VER="${APK_VER%ice}" ;;
-          esac
           case "$APK_VER" in
             [0-9]*) ;;
             *) APK_VER="0.${APK_VER}" ;;
@@ -139,7 +131,7 @@ jobs:
             --info "license:Apache-2.0" \
             --info "origin:github.com/unionkx/manaray" \
             --info "url:https://github.com/unionkx/manaray" \
-            --info "depends:luci-base rpcd ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci ip-full kmod-nft-tproxy kmod-nft-socket curl ca-bundle" \
+            --info "depends:ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus ip-full kmod-nft-tproxy kmod-nft-socket curl" \
             --files "$PKGROOT" \
             --script "post-install:${GITHUB_WORKSPACE}/pkg-scripts/post-install" \
             --output "${DIST}/${PKG_NAME}_${VER}_all.apk"
