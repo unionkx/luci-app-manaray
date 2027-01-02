@@ -66,31 +66,74 @@ function too_long(v, maxlen) {
 	return length(str(v ?? '')) > maxlen;
 }
 
+function parse_json_obj(raw, field_name) {
+	let s = trim(str(raw ?? ''));
+	if (s === '')
+		return { data: null };
+	try {
+		let v = json(s);
+		if (type(v) !== 'object')
+			return { err: `${field_name} 必须是 JSON 对象` };
+		return { data: v };
+	} catch (e) {
+		return { err: `${field_name} JSON 解析失败: ${e}` };
+	}
+}
+
+function parse_json_array(raw, field_name) {
+	let s = trim(str(raw ?? ''));
+	if (s === '')
+		return { data: null };
+	try {
+		let v = json(s);
+		if (type(v) !== 'array')
+			return { err: `${field_name} 必须是 JSON 数组` };
+		return { data: v };
+	} catch (e) {
+		return { err: `${field_name} JSON 解析失败: ${e}` };
+	}
+}
+
+function parse_uint32_list(raw, field_name) {
+	let s = trim(str(raw ?? ''));
+	if (s === '')
+		return { data: null };
+	if (index(s, '[') == 0) {
+		let r = parse_json_array(s, field_name);
+		if (r.err) return r;
+		let out = [];
+		for (let x in r.data) {
+			let n = int(x);
+			if (n == null || n < 0) return { err: `${field_name} 必须是无符号整数数组` };
+			push(out, n);
+		}
+		return { data: length(out) ? out : null };
+	}
+	let out = [];
+	for (let item in split(s, /[\s,]+/)) {
+		let t = trim(item);
+		if (t === '') continue;
+		let n = int(t);
+		if (n == null || n < 0) return { err: `${field_name} 必须是无符号整数数组` };
+		push(out, n);
+	}
+	return { data: length(out) ? out : null };
+}
+
 function validate_node_limits(node) {
 	let checks = [
-		['remark', 256],
-		['address', 253],
-		['uuid', 128],
-		['password', 1024],
-		['security_method', 64],
-		['encryption', 128],
-		['flow', 128],
-		['ss_method', 128],
-		['ws_path', 1024],
-		['ws_host', 253],
-		['grpc_service_name', 256],
-		['tls_sni', 253],
-		['tls_fp', 64],
-		['tls_alpn', 256],
-		['reality_pbk', 256],
-		['reality_sid', 256],
-		['reality_spx', 1024]
+		['remark', 256], ['address', 253], ['uuid', 128], ['password', 1024],
+		['security_method', 64], ['encryption', 256], ['flow', 128], ['ss_method', 128],
+		['ws_path', 1024], ['ws_host', 253], ['grpc_service_name', 256],
+		['tls_sni', 253], ['tls_fp', 64], ['tls_alpn', 256], ['tls_ech_config_list', 8192],
+		['reality_pbk', 256], ['reality_sid', 256], ['reality_spx', 1024], ['reality_mldsa65_verify', 2048],
+		['xhttp_host', 253], ['xhttp_path', 2048], ['xhttp_mode', 32],
+		['xdrive_service', 64], ['xdrive_endpoint', 1024], ['xdrive_remote_folder', 1024],
+		['vless_email', 256], ['vless_reverse_tag', 256]
 	];
 	for (let c in checks) {
-		let k = c[0];
-		let maxlen = c[1];
-		if (too_long(node[k], maxlen))
-			return `节点字段过长: ${k}（最大 ${maxlen}）`;
+		if (too_long(node[c[0]], c[1]))
+			return `节点字段过长: ${c[0]}（最大 ${c[1]}）`;
 	}
 	return null;
 }
@@ -132,10 +175,92 @@ function chmod600(path) {
 	try { fs.chmod(path, 0o600); } catch (e) { }
 }
 
+function build_xhttp_settings(node) {
+	let obj = {};
+	let mode = trim(str(node.xhttp_mode ?? ''));
+	if (mode !== '') obj.mode = mode;
+	let host = trim(str(node.xhttp_host ?? ''));
+	if (host !== '') obj.host = host;
+	let path = str(node.xhttp_path ?? '');
+	if (trim(path) !== '') obj.path = path;
+	let uh = trim(str(node.xhttp_uplink_http_method ?? ''));
+	if (uh !== '') obj.uplinkHTTPMethod = uh;
+	let no_grpc = str(node.xhttp_no_grpc_header ?? '');
+	if (no_grpc !== '') obj.noGRPCHeader = to_bool(no_grpc);
+	let no_sse = str(node.xhttp_no_sse_header ?? '');
+	if (no_sse !== '') obj.noSSEHeader = to_bool(no_sse);
+	if (trim(str(node.xhttp_x_padding_bytes ?? '')) !== '') obj.xPaddingBytes = trim(str(node.xhttp_x_padding_bytes));
+	if (trim(str(node.xhttp_sc_max_each_post_bytes ?? '')) !== '') obj.scMaxEachPostBytes = trim(str(node.xhttp_sc_max_each_post_bytes));
+	if (trim(str(node.xhttp_sc_min_posts_interval_ms ?? '')) !== '') obj.scMinPostsIntervalMs = trim(str(node.xhttp_sc_min_posts_interval_ms));
+	if (trim(str(node.xhttp_sc_max_buffered_posts ?? '')) !== '') obj.scMaxBufferedPosts = to_int(node.xhttp_sc_max_buffered_posts, 0);
+	if (trim(str(node.xhttp_sc_stream_up_server_secs ?? '')) !== '') obj.scStreamUpServerSecs = trim(str(node.xhttp_sc_stream_up_server_secs));
+
+	let headers_r = parse_json_obj(node.xhttp_headers_json, 'XHTTP headers');
+	if (headers_r.err) return { err: headers_r.err };
+	if (headers_r.data) obj.headers = headers_r.data;
+	let xmux_r = parse_json_obj(node.xhttp_xmux_json, 'XHTTP xmux');
+	if (xmux_r.err) return { err: xmux_r.err };
+	if (xmux_r.data) obj.xmux = xmux_r.data;
+	let dl_r = parse_json_obj(node.xhttp_download_settings_json, 'XHTTP downloadSettings');
+	if (dl_r.err) return { err: dl_r.err };
+	if (dl_r.data) obj.downloadSettings = dl_r.data;
+	let extra_r = parse_json_obj(node.xhttp_extra_json, 'XHTTP extra');
+	if (extra_r.err) return { err: extra_r.err };
+	if (extra_r.data) obj.extra = extra_r.data;
+
+	return { data: obj };
+}
+
+function build_xdrive_settings(node) {
+	let obj = {};
+	let service = trim(str(node.xdrive_service ?? ''));
+	if (service === '') return { err: 'XDRIVE 传输缺少 service' };
+	obj.service = service;
+	let endpoint = trim(str(node.xdrive_endpoint ?? ''));
+	let remote = trim(str(node.xdrive_remote_folder ?? ''));
+	if (endpoint !== '') obj.endpoint = endpoint;
+	if (remote !== '') obj.remoteFolder = remote;
+	if (endpoint === '' && remote === '' && service !== 'db' && service !== 'template')
+		return { err: 'XDRIVE 传输缺少 endpoint/remoteFolder' };
+
+	let secrets = to_list(node.xdrive_secrets);
+	if (length(secrets) == 0) {
+		// allow single-line comma/space already handled; also try JSON array
+		let sr = parse_json_array(node.xdrive_secrets_json, 'XDRIVE secrets');
+		if (sr.err) return { err: sr.err };
+		if (sr.data) secrets = sr.data;
+	}
+	if (length(secrets) > 0) obj.secrets = secrets;
+
+	if (trim(str(node.xdrive_segment_bytes ?? '')) !== '') obj.segmentBytes = to_int(node.xdrive_segment_bytes, 0);
+	if (trim(str(node.xdrive_flush_interval_ms ?? '')) !== '') obj.flushIntervalMs = to_int(node.xdrive_flush_interval_ms, 0);
+	if (trim(str(node.xdrive_poll_interval_ms ?? '')) !== '') obj.pollIntervalMs = to_int(node.xdrive_poll_interval_ms, 0);
+	if (trim(str(node.xdrive_max_poll_interval_ms ?? '')) !== '') obj.maxPollIntervalMs = to_int(node.xdrive_max_poll_interval_ms, 0);
+	if (trim(str(node.xdrive_session_ttl_seconds ?? '')) !== '') obj.sessionTtlSeconds = to_int(node.xdrive_session_ttl_seconds, 0);
+	if (trim(str(node.xdrive_concurrency ?? '')) !== '') obj.concurrency = to_int(node.xdrive_concurrency, 0);
+	if (trim(str(node.xdrive_eager_window_ms ?? '')) !== '') obj.eagerWindowMs = to_int(node.xdrive_eager_window_ms, 0);
+	if (trim(str(node.xdrive_hole_timeout_ms ?? '')) !== '') obj.holeTimeoutMs = to_int(node.xdrive_hole_timeout_ms, 0);
+
+	let tpl_r = parse_json_obj(node.xdrive_template_json, 'XDRIVE template');
+	if (tpl_r.err) return { err: tpl_r.err };
+	if (tpl_r.data) obj.template = tpl_r.data;
+	let s3_r = parse_json_obj(node.xdrive_s3_json, 'XDRIVE s3');
+	if (s3_r.err) return { err: s3_r.err };
+	if (s3_r.data) obj.s3 = s3_r.data;
+	let db_r = parse_json_obj(node.xdrive_db_json, 'XDRIVE db');
+	if (db_r.err) return { err: db_r.err };
+	if (db_r.data) obj.db = db_r.data;
+	let xmux_r = parse_json_obj(node.xdrive_xmux_json, 'XDRIVE xmux');
+	if (xmux_r.err) return { err: xmux_r.err };
+	if (xmux_r.data) obj.xmux = xmux_r.data;
+
+	return { data: obj };
+}
+
 function build_stream_settings(node, outbound_mark) {
 	let net = lc(node.network ?? 'tcp');
-	if (net === 'raw' || net === '')
-		net = 'tcp';
+	if (net === 'raw' || net === '' || net === 'splithttp')
+		net = (net === 'splithttp') ? 'xhttp' : 'tcp';
 
 	let sec = lc(node.security ?? 'none');
 	if (sec === '')
@@ -143,10 +268,18 @@ function build_stream_settings(node, outbound_mark) {
 	if (sec !== 'none' && sec !== 'tls' && sec !== 'reality')
 		return { err: `不支持的安全方式: ${sec}（仅支持 none/tls/reality）` };
 
-	if (net !== 'tcp' && net !== 'ws' && net !== 'grpc' && net !== 'httpupgrade')
-		return { err: `不支持的传输类型: ${net}（仅支持 tcp/ws/grpc/httpupgrade）` };
-	if (sec === 'reality' && net !== 'tcp' && net !== 'grpc')
-		return { err: 'REALITY 仅支持 tcp/grpc 传输，当前传输组合无效' };
+	if (net !== 'tcp' && net !== 'ws' && net !== 'grpc' && net !== 'httpupgrade' && net !== 'xhttp' && net !== 'xdrive')
+		return { err: `不支持的传输类型: ${net}（仅支持 tcp/ws/grpc/httpupgrade/xhttp/xdrive）` };
+	if (sec === 'reality' && net !== 'tcp' && net !== 'grpc' && net !== 'xhttp')
+		return { err: 'REALITY 仅支持 tcp/grpc/xhttp 传输，当前传输组合无效' };
+	if (net === 'xdrive') {
+		let proto = lc(node.protocol ?? '');
+		if (proto !== 'vless')
+			return { err: 'XDRIVE 传输仅支持 VLESS 协议' };
+		let enc = trim(str(node.encryption ?? 'none'));
+		if (enc === '' || lc(enc) === 'none')
+			return { err: 'XDRIVE 传输需要配合 VLESS Encryption（encryption 不能为 none）' };
+	}
 
 	let stream = {
 		network: net,
@@ -172,12 +305,18 @@ function build_stream_settings(node, outbound_mark) {
 		stream.grpcSettings = {
 			serviceName: node.grpc_service_name ?? ''
 		};
+	} else if (net === 'xhttp') {
+		let xr = build_xhttp_settings(node);
+		if (xr.err) return xr;
+		stream.xhttpSettings = xr.data;
+	} else if (net === 'xdrive') {
+		let dr = build_xdrive_settings(node);
+		if (dr.err) return dr;
+		stream.xdriveSettings = dr.data;
 	}
 
 	if (sec === 'tls') {
-		let tls_obj = {
-			allowInsecure: to_bool(node.tls_insecure)
-		};
+		let tls_obj = {};
 		let sni = trim(str(node.tls_sni ?? ''));
 		if (sni === '') {
 			let addr = trim(str(node.address ?? ''));
@@ -188,11 +327,38 @@ function build_stream_settings(node, outbound_mark) {
 		}
 		if (sni !== '')
 			tls_obj.serverName = sni;
-		if (node.tls_fp != null && node.tls_fp !== '')
-			tls_obj.fingerprint = node.tls_fp;
+		if (node.tls_fp != null && trim(str(node.tls_fp)) !== '')
+			tls_obj.fingerprint = trim(str(node.tls_fp));
 		let alpn = to_list(node.tls_alpn);
 		if (length(alpn) > 0)
 			tls_obj.alpn = alpn;
+		if (trim(str(node.tls_ech_config_list ?? '')) !== '')
+			tls_obj.echConfigList = trim(str(node.tls_ech_config_list));
+		let ech_sockopt_r = parse_json_obj(node.tls_ech_sockopt_json, 'TLS echSockopt');
+		if (ech_sockopt_r.err) return { err: ech_sockopt_r.err };
+		if (ech_sockopt_r.data) tls_obj.echSockopt = ech_sockopt_r.data;
+		if (trim(str(node.tls_pinned_peer_sha256 ?? '')) !== '')
+			tls_obj.pinnedPeerCertSha256 = trim(str(node.tls_pinned_peer_sha256));
+		if (trim(str(node.tls_verify_peer_name ?? '')) !== '')
+			tls_obj.verifyPeerCertByName = trim(str(node.tls_verify_peer_name));
+		if (trim(str(node.tls_min_version ?? '')) !== '')
+			tls_obj.minVersion = trim(str(node.tls_min_version));
+		if (trim(str(node.tls_max_version ?? '')) !== '')
+			tls_obj.maxVersion = trim(str(node.tls_max_version));
+		if (trim(str(node.tls_cipher_suites ?? '')) !== '')
+			tls_obj.cipherSuites = trim(str(node.tls_cipher_suites));
+		let curves = to_list(node.tls_curve_preferences);
+		if (length(curves) > 0)
+			tls_obj.curvePreferences = curves;
+		if (to_bool(node.tls_enable_session_resumption))
+			tls_obj.enableSessionResumption = true;
+		if (to_bool(node.tls_disable_system_root))
+			tls_obj.disableSystemRoot = true;
+		if (to_bool(node.tls_use_system_ca))
+			tls_obj.useSystemCA = true;
+		if (trim(str(node.tls_master_key_log ?? '')) !== '')
+			tls_obj.masterKeyLog = trim(str(node.tls_master_key_log));
+		// NOTE: Xray v26.12.31 rejects allowInsecure=true ("removed"); keep it off.
 		stream.tlsSettings = tls_obj;
 	} else if (sec === 'reality') {
 		let pbk = trim(str(node.reality_pbk ?? ''));
@@ -202,19 +368,34 @@ function build_stream_settings(node, outbound_mark) {
 		let reality_obj = {
 			show: false,
 			publicKey: pbk,
-			fingerprint: (node.tls_fp != null && node.tls_fp !== '') ? node.tls_fp : 'chrome'
+			fingerprint: (node.tls_fp != null && trim(str(node.tls_fp)) !== '') ? trim(str(node.tls_fp)) : 'chrome'
 		};
-		let sni = node.tls_sni ?? '';
+		let sni = trim(str(node.tls_sni ?? ''));
 		if (sni !== '')
 			reality_obj.serverName = sni;
-		if (node.reality_sid != null && node.reality_sid !== '')
-			reality_obj.shortId = node.reality_sid;
-		if (node.reality_spx != null && node.reality_spx !== '')
-			reality_obj.spiderX = node.reality_spx;
+		if (trim(str(node.reality_sid ?? '')) !== '')
+			reality_obj.shortId = trim(str(node.reality_sid));
+		if (trim(str(node.reality_spx ?? '')) !== '')
+			reality_obj.spiderX = trim(str(node.reality_spx));
+		if (trim(str(node.reality_mldsa65_verify ?? '')) !== '')
+			reality_obj.mldsa65Verify = trim(str(node.reality_mldsa65_verify));
 		stream.realitySettings = reality_obj;
 	}
 
 	return { data: stream };
+}
+
+
+function build_mux(node) {
+	if (!to_bool(node.mux_enabled))
+		return { data: null };
+	let m = {};
+	if (trim(str(node.mux_max_inner_conns ?? '')) !== '') m.maxInnerConns = to_int(node.mux_max_inner_conns, 0);
+	if (trim(str(node.mux_xudp_max_inner_conns ?? '')) !== '') m.xudpMaxInnerConns = to_int(node.mux_xudp_max_inner_conns, 0);
+	if (trim(str(node.mux_xudp_proxy_udp443 ?? '')) !== '') m.xudpProxyUDP443 = trim(str(node.mux_xudp_proxy_udp443));
+	if (trim(str(node.mux_max_reuse_times ?? '')) !== '') m.maxReuseTimes = to_int(node.mux_max_reuse_times, 0);
+	if (trim(str(node.mux_xudp_max_reuse_times ?? '')) !== '') m.xudpMaxReuseTimes = to_int(node.mux_xudp_max_reuse_times, 0);
+	return { data: m };
 }
 
 function build_proxy_outbound(node, outbound_mark) {
@@ -256,72 +437,96 @@ function build_proxy_outbound(node, outbound_mark) {
 		if (uuid === '')
 			return { err: 'VMess 节点缺少必填字段 UUID' };
 
-		outbound.settings = {
-			vnext: [
-				{
-					address: addr,
-					port: port,
-					users: [
-						{
-							id: uuid,
-							alterId: to_int(node.alter_id, 0),
-							security: (node.security_method != null && node.security_method !== '') ? node.security_method : 'auto'
-						}
-					]
-				}
-			]
+		// Xray v26.12.31 flat outbound settings (no vnext)
+		let settings = {
+			address: addr,
+			port: port,
+			id: uuid,
+			security: (node.security_method != null && trim(str(node.security_method)) !== '') ? trim(str(node.security_method)) : 'auto'
 		};
+		if (trim(str(node.vmess_experiments ?? '')) !== '')
+			settings.experiments = trim(str(node.vmess_experiments));
+		if (trim(str(node.vless_level ?? '')) !== '') settings.level = to_int(node.vless_level, 0); // shared level field
+		if (trim(str(node.vless_email ?? '')) !== '') settings.email = trim(str(node.vless_email));
+		let mux_r = build_mux(node);
+		if (mux_r.err) return mux_r;
+		if (mux_r.data) settings.multiplex = mux_r.data;
+		outbound.settings = settings;
 	} else if (proto === 'vless') {
 		let uuid = trim(str(node.uuid ?? ''));
 		if (uuid === '')
 			return { err: 'VLESS 节点缺少必填字段 UUID' };
 
-		let user = {
+		// Xray v26.12.31 flat outbound settings (no vnext)
+		let settings = {
+			address: addr,
+			port: port,
 			id: uuid,
-			encryption: (node.encryption != null && node.encryption !== '') ? node.encryption : 'none'
+			encryption: (node.encryption != null && trim(str(node.encryption)) !== '') ? trim(str(node.encryption)) : 'none'
 		};
-		if (node.flow != null && node.flow !== '')
-			user.flow = node.flow;
+		if (trim(str(node.flow ?? '')) !== '')
+			settings.flow = trim(str(node.flow));
+		if (trim(str(node.vless_level ?? '')) !== '')
+			settings.level = to_int(node.vless_level, 0);
+		if (trim(str(node.vless_email ?? '')) !== '')
+			settings.email = trim(str(node.vless_email));
+		if (trim(str(node.vless_testpre ?? '')) !== '')
+			settings.testpre = to_int(node.vless_testpre, 0);
+		let ts_r = parse_uint32_list(node.vless_testseed, 'VLESS testseed');
+		if (ts_r.err) return { err: ts_r.err };
+		if (ts_r.data) settings.testseed = ts_r.data;
 
-		outbound.settings = {
-			vnext: [
-				{
-					address: addr,
-					port: port,
-					users: [ user ]
-				}
-			]
-		};
+		let mux_r = build_mux(node);
+		if (mux_r.err) return mux_r;
+		if (mux_r.data) settings.multiplex = mux_r.data;
+
+		let rtag = trim(str(node.vless_reverse_tag ?? ''));
+		if (rtag !== '') {
+			let rev = { tag: rtag };
+			if (to_bool(node.vless_reverse_sniffing_enabled)) {
+				let sn = { enabled: true };
+				let over = to_list(node.vless_reverse_sniffing_dest_override);
+				if (length(over) > 0) sn.destOverride = over;
+				let dex = to_list(node.vless_reverse_sniffing_domains_excluded);
+				if (length(dex) > 0) sn.domainsExcluded = dex;
+				if (to_bool(node.vless_reverse_sniffing_metadata_only)) sn.metadataOnly = true;
+				if (to_bool(node.vless_reverse_sniffing_route_only)) sn.routeOnly = true;
+				rev.sniffing = sn;
+			}
+			settings.reverse = rev;
+		}
+
+		outbound.settings = settings;
 	} else if (proto === 'trojan') {
 		let pwd = str(node.password ?? '');
 		if (pwd === '')
 			return { err: 'Trojan 节点缺少必填字段 password' };
 
-		outbound.settings = {
-			servers: [
-				{
-					address: addr,
-					port: port,
-					password: pwd
-				}
-			]
+		// Xray v26.12.31 flat outbound settings (no servers)
+		let settings = {
+			address: addr,
+			port: port,
+			password: pwd
 		};
+		if (trim(str(node.vless_level ?? '')) !== '') settings.level = to_int(node.vless_level, 0);
+		if (trim(str(node.vless_email ?? '')) !== '') settings.email = trim(str(node.vless_email));
+		outbound.settings = settings;
 	} else if (proto === 'shadowsocks') {
 		let pwd = str(node.password ?? '');
 		let method = trim(str(node.ss_method ?? ''));
 		if (pwd === '' || method === '')
 			return { err: 'Shadowsocks 节点缺少必填字段 method 或 password' };
 
-		outbound.settings = {
-			servers: [
-				{
-					address: addr,
-					port: port,
-					method: method,
-					password: pwd
-				}
-			]
+		// Xray v26.12.31 flat outbound settings (no servers)
+		let settings = {
+			address: addr,
+			port: port,
+			method: method,
+			password: pwd
 		};
+		if (trim(str(node.vless_level ?? '')) !== '') settings.level = to_int(node.vless_level, 0);
+		if (trim(str(node.vless_email ?? '')) !== '') settings.email = trim(str(node.vless_email));
+		outbound.settings = settings;
 	} else {
 		return { err: `不支持的节点协议: ${proto}` };
 	}
@@ -543,5 +748,3 @@ function main() {
 }
 
 exit(main());
-
-
