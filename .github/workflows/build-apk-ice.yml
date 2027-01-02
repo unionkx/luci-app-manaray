@@ -3,12 +3,6 @@ name: Build APK ice
 on:
   repository_dispatch:
   workflow_dispatch:
-    inputs:
-      publish_release:
-        description: 'Create GitHub Release (正式版)'
-        required: false
-        type: boolean
-        default: true
 
 permissions:
   contents: write
