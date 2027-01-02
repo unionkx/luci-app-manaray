@@ -281,12 +281,18 @@ function build_stream_settings(node, outbound_mark) {
 			return { err: 'XDRIVE 传输需要配合 VLESS Encryption（encryption 不能为 none）' };
 	}
 
+	let sockopt = { mark: outbound_mark };
+	let sockopt_r = parse_json_obj(node.sockopt_json, 'sockopt');
+	if (sockopt_r.err) return { err: sockopt_r.err };
+	if (sockopt_r.data) {
+		for (let k, v in sockopt_r.data)
+			sockopt[k] = v;
+		sockopt.mark = outbound_mark;
+	}
 	let stream = {
 		network: net,
 		security: sec,
-		sockopt: {
-			mark: outbound_mark
-		}
+		sockopt: sockopt
 	};
 
 	if (net === 'ws') {
@@ -381,6 +387,11 @@ function build_stream_settings(node, outbound_mark) {
 			reality_obj.mldsa65Verify = trim(str(node.reality_mldsa65_verify));
 		stream.realitySettings = reality_obj;
 	}
+
+	let fm_r = parse_json_obj(node.finalmask_json, 'finalmask');
+	if (fm_r.err) return { err: fm_r.err };
+	if (fm_r.data)
+		stream.finalmask = fm_r.data;
 
 	return { data: stream };
 }

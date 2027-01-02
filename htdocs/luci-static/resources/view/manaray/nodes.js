@@ -419,6 +419,16 @@ return view.extend({
 		o = s.taboption('advanced', form.Value, 'vless_testseed', _('VLESS testseed（可选，逗号/空格分隔或JSON数组）'));
 		o.modalonly = true; o.depends('protocol', 'vless');
 
+		o = s.taboption('advanced', form.TextValue, 'sockopt_json', _('streamSettings.sockopt（JSON 对象，可选，高级）'));
+		o.modalonly = true;
+		o.rows = 3;
+		o.description = _('可配置 dialerProxy/interface 等；mark 由系统 outbound_mark 强制覆盖。');
+
+		o = s.taboption('advanced', form.TextValue, 'finalmask_json', _('streamSettings.finalmask（JSON 对象，可选，Xray 26.12+）'));
+		o.modalonly = true;
+		o.rows = 4;
+		o.description = _('按 Xray 26.12.31 finalmask 配置结构填写（tcp/udp/quicParams 等）。');
+
 		var origRenderRowActions = s.renderRowActions;
 		s.renderRowActions = function(section_id) {
 			var td = origRenderRowActions ? origRenderRowActions.apply(this, arguments) : E('td', { 'class': 'td cbi-section-actions' });
