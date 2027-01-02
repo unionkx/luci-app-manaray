@@ -9,10 +9,7 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 Makefile text eol=lf
-
-root/etc/init.d/manaray chmod=+x
-root/etc/uci-defaults/40_luci-manaray chmod=+x
-root/etc/hotplug.d/firewall/99-manaray chmod=+x
-root/usr/libexec/manaray/*.sh chmod=+x
-root/usr/libexec/manaray/*.uc chmod=+x
-root/usr/share/rpcd/ucode/manaray chmod=+x
+root/etc/init.d/manaray text eol=lf
+root/etc/uci-defaults/40_luci-manaray text eol=lf
+root/etc/hotplug.d/firewall/99-manaray text eol=lf
+root/usr/share/rpcd/ucode/manaray text eol=lf
